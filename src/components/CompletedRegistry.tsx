@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ReportItem, SupervisorRegistryItem } from "../types";
 import AlWafaLogo from "./AlWafaLogo";
 import { deleteDocument } from "../localDatabase";
@@ -12,9 +12,16 @@ import {
   MapPin,
   Clock,
   ExternalLink,
-  Calendar
+  Calendar,
+  Download,
+  FolderDown
 } from "lucide-react";
 import { generateReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
+import {
+  exportSelectedReportsBatch,
+  BatchExportMode,
+  BatchExportProgress,
+} from "../utils/batchPdfExporter";
 
 const formatFacilityType = (type: string, lang: "en" | "ar" | "bn") => {
   if (!type) return "";
@@ -189,6 +196,8 @@ export default function CompletedRegistry({
   const [monthFilter, setMonthFilter] = useState<string>(String(new Date().getMonth() + 1));
   const [selectedReportIds, setSelectedReportIds] = useState<Set<string>>(new Set());
   const [downloadProgress, setDownloadProgress] = useState<string | null>(null);
+  const [batchStatus, setBatchStatus] = useState<BatchExportProgress | null>(null);
+  const batchCancelRef = useRef(false);
 
   useEffect(() => {
     if (hasRegionalRestriction && userAllowedEmirates.length > 0) {
@@ -325,9 +334,10 @@ export default function CompletedRegistry({
   };
   
   const filteredCompletedReports = completedReports.filter(r => {
-    const matchesSearch = r.facilityName?.toLowerCase().includes(completedSearch.toLowerCase()) || 
-                          r.ticketNo?.toLowerCase().includes(completedSearch.toLowerCase()) ||
-                          r.id?.toLowerCase().includes(completedSearch.toLowerCase());
+    const fNameStr = typeof r.facilityName === "object" ? String((r.facilityName as any)?.name || "") : String(r.facilityName || "");
+    const matchesSearch = fNameStr.toLowerCase().includes(completedSearch.toLowerCase()) || 
+                          String(r.ticketNo || "").toLowerCase().includes(completedSearch.toLowerCase()) ||
+                          String(r.id || "").toLowerCase().includes(completedSearch.toLowerCase());
     let rEmirateClean = (r.emirate || "").trim().toLowerCase();
     // Robust fallback: resolve emirate from registered locations database if the report's emirate is empty or missing
     if (!rEmirateClean && r.facilityName) {
@@ -387,51 +397,71 @@ export default function CompletedRegistry({
     return ticketB.localeCompare(ticketA); // Descending
   });
 
-  const handleDownloadSelectedPDFs = async () => {
-    const selectedReports = sortedCompletedReports.filter(r => selectedReportIds.has(r.id));
-    if (selectedReports.length === 0) return;
+  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
 
+  const handleCancelBatchExport = () => {
+    batchCancelRef.current = true;
+  };
+
+  const runBatchExport = async (mode: BatchExportMode) => {
+    const selectedReports = sortedCompletedReports.filter((r) => selectedReportIds.has(r.id));
+    if (selectedReports.length === 0 || isGeneratingPDF) return;
+
+    batchCancelRef.current = false;
     setIsGeneratingPDF(true);
-    setDownloadProgress(language === "bn" ? "ডাউনলোড শুরু হচ্ছে..." : "Initializing downloads...");
+    setBatchStatus(null);
+    setDownloadProgress(null);
+
     try {
-      let count = 0;
-      for (const report of selectedReports) {
-        count++;
+      const result = await exportSelectedReportsBatch({
+        reports: selectedReports,
+        language,
+        mode,
+        onProgress: (progress) => {
+          setBatchStatus(progress);
+        },
+        shouldCancel: () => batchCancelRef.current,
+      });
+
+      if (result.cancelledPicker) {
         setDownloadProgress(
-          language === "bn" 
-            ? `${count} / ${selectedReports.length} নম্বর ফাইলটি তৈরি হচ্ছে...` 
-            : `Generating file ${count} of ${selectedReports.length}...`
+          language === "bn" ? "ফোল্ডার নির্বাচন বাতিল করা হয়েছে।" : "Folder selection cancelled.",
         );
-        const isEngineering = !!report.rawEngineeringData;
-        let contentHtml = "";
-        if (isEngineering) {
-          contentHtml = generateEngineeringHTML(report.rawEngineeringData, language);
-        } else {
-          contentHtml = generateReportHTML(report, language);
-        }
-
-        const filename = getReportPdfFilename(report);
-
-        // Print/Download this file
-        await printHTMLContent(contentHtml, filename);
-        
-        // Wait 1.2 seconds between files to allow browser to handle the print windows/dialogs safely
-        await new Promise((resolve) => setTimeout(resolve, 1200));
+      } else if (result.cancelled) {
+        setDownloadProgress(
+          language === "bn"
+            ? `বাতিল করা হয়েছে (${result.completed} / ${result.total} টি সম্পন্ন)।`
+            : `Export cancelled (${result.completed} of ${result.total} completed).`,
+        );
+      } else if (result.savedToFolder) {
+        setSelectedReportIds(new Set());
+        setDownloadProgress(
+          language === "bn"
+            ? `${result.completed} টি PDF ফাইল নির্বাচিত ফোল্ডারে সেভ হয়েছে!`
+            : `Saved ${result.completed} separate PDF files to chosen folder!`,
+        );
+      } else {
+        setSelectedReportIds(new Set());
+        setDownloadProgress(
+          result.fellBackToDownload
+            ? language === "bn"
+              ? `ব্রাউজার সীমাবদ্ধতার কারণে ${result.completed} টি আলাদা PDF ডাউনলোড করা হয়েছে।`
+              : `Folder picker unavailable here; downloaded ${result.completed} separate PDFs directly.`
+            : language === "bn"
+              ? `${result.completed} টি আলাদা PDF সফলভাবে ডাউনলোড হয়েছে!`
+              : `Downloaded ${result.completed} separate PDF files successfully!`,
+        );
       }
-      
-      setSelectedReportIds(new Set());
-      setDownloadProgress(language === "bn" ? "সবগুলো ফাইল সফলভাবে তৈরি হয়েছে!" : "All files generated successfully!");
-      setTimeout(() => setDownloadProgress(null), 3000);
+      setTimeout(() => setDownloadProgress(null), 4000);
     } catch (err) {
-      console.error("Batch download error:", err);
-      setDownloadProgress(language === "bn" ? "ডাউনলোডে ত্রুটি হয়েছে!" : "Error during batch download!");
-      setTimeout(() => setDownloadProgress(null), 3000);
+      console.error("Batch PDF export error:", err);
+      setDownloadProgress(language === "bn" ? "ডাউনলোডে ত্রুটি হয়েছে!" : "Error during batch PDF export!");
+      setTimeout(() => setDownloadProgress(null), 4000);
     } finally {
+      setBatchStatus(null);
       setIsGeneratingPDF(false);
     }
   };
-
-  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
 
   const handleDownloadPDF = async () => {
     if (!activeReportDetails) return;
@@ -594,39 +624,82 @@ export default function CompletedRegistry({
               <p className="text-xs font-bold">
                 {language === "bn" 
                   ? `${selectedReportIds.size} টি ফাইল নির্বাচিত করা হয়েছে` 
-                  : `${selectedReportIds.size} files selected for batch download`}
+                  : `${selectedReportIds.size} report(s) selected`}
               </p>
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
               <button
                 onClick={() => setSelectedReportIds(new Set())}
-                className={`px-3 py-1.5 text-[10.5px] rounded-lg font-bold transition active:scale-95 cursor-pointer border ${
+                disabled={isGeneratingPDF}
+                className={`px-3 py-1.5 text-[10.5px] rounded-lg font-bold transition active:scale-95 cursor-pointer border disabled:opacity-50 ${
                   isDark ? "bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700" : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
                 }`}
               >
                 {language === "bn" ? "নির্বাচন মুছুন" : "Clear Selection"}
               </button>
               <button
-                onClick={handleDownloadSelectedPDFs}
+                onClick={() => runBatchExport("folder")}
                 disabled={isGeneratingPDF}
-                className={`px-4 py-1.5 text-[10.5px] rounded-lg font-black text-white transition active:scale-95 cursor-pointer bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 shadow-md ${
-                  isGeneratingPDF ? "opacity-50 cursor-not-allowed animate-pulse" : ""
+                className={`px-3.5 py-1.5 text-[10.5px] rounded-lg font-black text-white transition active:scale-95 cursor-pointer bg-indigo-600 hover:bg-indigo-500 shadow-md inline-flex items-center gap-1.5 ${
+                  isGeneratingPDF ? "opacity-50 cursor-not-allowed" : ""
                 }`}
               >
-                {isGeneratingPDF ? (
-                  <span>{downloadProgress || (language === "bn" ? "প্রস্তুত হচ্ছে..." : "Processing...")}</span>
-                ) : (
-                  <span>📥 {language === "bn" ? "নির্বাচিত ফাইলগুলো ডাউনলোড করুন" : "Download Selected PDFs (Separate Files)"}</span>
-                )}
+                <FolderDown className="w-3.5 h-3.5" />
+                <span>{language === "bn" ? "ফোল্ডারে সেভ করুন" : "Save to Folder"}</span>
+              </button>
+              <button
+                onClick={() => runBatchExport("download")}
+                disabled={isGeneratingPDF}
+                className={`px-4 py-1.5 text-[10.5px] rounded-lg font-black text-white transition active:scale-95 cursor-pointer bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 shadow-md inline-flex items-center gap-1.5 ${
+                  isGeneratingPDF ? "opacity-50 cursor-not-allowed" : ""
+                }`}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{language === "bn" ? "নির্বাচিত PDF ডাউনলোড" : "Download Selected PDFs"}</span>
               </button>
             </div>
           </div>
         )}
 
-        {/* Progress Alert */}
-        {downloadProgress && selectedReportIds.size === 0 && (
-          <div className="p-4 bg-emerald-500/10 border-b border-emerald-500/20 text-emerald-400 text-xs font-bold flex items-center gap-2 animate-fadeIn">
-            <span className="w-2 h-2 bg-emerald-500 rounded-full animate-ping" />
+        {/* Live Progress Indicator with Cancel */}
+        {isGeneratingPDF && batchStatus && (
+          <div className={`p-4 border-b flex flex-col gap-2.5 animate-fadeIn ${
+            isDark ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-200" : "bg-emerald-50 border-emerald-200 text-emerald-950"
+          }`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold min-w-0">
+                <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-ping shrink-0" />
+                <span className="truncate">
+                  {batchStatus.mode === "folder"
+                    ? language === "bn"
+                      ? `সেভ হচ্ছে ${batchStatus.current} / ${batchStatus.total}: ${batchStatus.filename}`
+                      : `Saving ${batchStatus.current} of ${batchStatus.total}: ${batchStatus.filename}`
+                    : language === "bn"
+                      ? `ডাউনলোড হচ্ছে ${batchStatus.current} / ${batchStatus.total}: ${batchStatus.filename}`
+                      : `Downloading ${batchStatus.current} of ${batchStatus.total}: ${batchStatus.filename}`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelBatchExport}
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] font-black cursor-pointer transition active:scale-95 shrink-0"
+              >
+                {language === "bn" ? "বাতিল করুন" : "Cancel"}
+              </button>
+            </div>
+            <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? "bg-slate-800" : "bg-emerald-100"}`}>
+              <div
+                className="h-full bg-emerald-500 transition-all duration-300"
+                style={{ width: `${Math.round((batchStatus.current / Math.max(1, batchStatus.total)) * 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Progress Completion Notice */}
+        {downloadProgress && !isGeneratingPDF && (
+          <div className="p-3.5 bg-emerald-500/10 border-b border-emerald-500/20 text-emerald-400 text-xs font-bold flex items-center gap-2 animate-fadeIn">
+            <span className="w-2 h-2 bg-emerald-500 rounded-full" />
             <span>{downloadProgress}</span>
           </div>
         )}
@@ -977,7 +1050,7 @@ export default function CompletedRegistry({
                         <input
                           type="text"
                           readOnly
-                          value={activeReportDetails.id.split('-')[1] || "0229"}
+                          value={String(activeReportDetails.id || "").split('-')[1] || "0229"}
                           className="w-16 px-1.5 py-0.5 bg-yellow-50/50 border border-red-300 text-red-600 font-bold font-mono text-center rounded outline-none"
                         />
                       </div>
@@ -1040,7 +1113,7 @@ export default function CompletedRegistry({
                   <div className="p-3 space-y-2">
                     <div className="flex items-start gap-1">
                       <span className="font-extrabold text-slate-500 uppercase min-w-[120px] block shrink-0">CLIENT NAME:</span>
-                      <span className="font-black text-slate-900 uppercase">{activeReportDetails.facilityName}</span>
+                      <span className="font-black text-slate-900 uppercase">{typeof activeReportDetails.facilityName === "object" ? (activeReportDetails.facilityName as any)?.name || "" : activeReportDetails.facilityName}</span>
                     </div>
                     <div className="flex items-start gap-1">
                       <span className="font-extrabold text-slate-500 uppercase min-w-[120px] block shrink-0">CONTACT NO. (OPT):</span>
@@ -1128,9 +1201,17 @@ export default function CompletedRegistry({
                   <span className="block font-black uppercase tracking-wider text-slate-900 mb-1.5 border-b border-dashed border-slate-300 pb-1">
                     COVERED AREA DETAILS & FINDINGS:
                   </span>
-                  {activeReportDetails.areas && activeReportDetails.areas.length > 0 ? (
-                    <div className="mt-1.5 p-3.5 bg-[#FFFDF9] border border-slate-300 rounded font-mono text-[11px] font-bold text-slate-850 whitespace-pre-wrap break-words leading-relaxed">
-                      {activeReportDetails.areas.join("\n")}
+                  {Array.isArray(activeReportDetails.areas) && activeReportDetails.areas.length > 0 ? (
+                    <div className="mt-1.5 p-2.5 bg-[#FFFDF9] border border-slate-300 rounded font-mono text-[10px] font-bold text-slate-850 grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-0.5 leading-snug">
+                      {activeReportDetails.areas
+                        .flatMap((a: any) => String(a || "").split(/\r?\n/))
+                        .map((s: string) => s.trim())
+                        .filter(Boolean)
+                        .map((area: string, i: number) => (
+                          <div key={i} className={area.length > 34 ? "col-span-full break-words" : "break-words"}>
+                            • {area}
+                          </div>
+                        ))}
                     </div>
                   ) : (
                     <div className="text-slate-400 italic text-[10px] py-1">
@@ -1168,7 +1249,7 @@ export default function CompletedRegistry({
                     <span className="block font-black uppercase tracking-wider text-slate-900 mb-1.5 border-b border-dashed border-slate-300 pb-1 text-left">
                       {language === "bn" ? "ট্রিটমেন্ট পদ্ধতি (Method of Treatment):" : "METHOD OF TREATMENT:"}
                     </span>
-                    <div className="grid grid-cols-2 gap-1.5 font-bold">
+                    <div className="grid grid-cols-1 gap-1.5 font-bold">
                       {["Space Treatment", "Spot Treatment", "Cracks/Crevices", "Band Treatment"].map((item) => {
                         const isChecked = activeReportDetails.methods?.some(m => m && typeof m === "string" && m.toLowerCase() === item.toLowerCase());
                         return (
@@ -1214,7 +1295,7 @@ export default function CompletedRegistry({
                 </div>
 
                 {/* ================= SECTION 4: INFESTATION MONITORING TABLE ================= */}
-                <div className="border border-slate-800 bg-white p-3 space-y-2">
+                <div className="print-page-break-before border border-slate-800 bg-white p-3 space-y-2">
                   <span className="block font-black uppercase tracking-wider text-slate-900 border-b border-dashed border-slate-300 pb-1 text-[10.5px]">
                     4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:
                   </span>
@@ -1345,7 +1426,7 @@ export default function CompletedRegistry({
                         );
                       })}
                     </div>
-                    <div className="md:w-4.5/12 w-full md:flex-1 text-left">
+                    <div className="w-full md:flex-1 text-left">
                       <div className="w-full bg-[#FFFDF3] border border-slate-300 text-slate-900 font-bold rounded px-2.5 py-1 text-[10.5px] min-h-[22px] flex items-center font-mono">
                         {activeReportDetails.sanitationRemarks || (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks.")}
                       </div>
@@ -1376,7 +1457,7 @@ export default function CompletedRegistry({
                         );
                       })}
                     </div>
-                    <div className="md:w-4.5/12 w-full md:flex-1 text-left">
+                    <div className="w-full md:flex-1 text-left">
                       <div className="w-full bg-[#FFFDF3] border border-slate-300 text-slate-900 font-bold rounded px-2.5 py-1 text-[10.5px] min-h-[22px] flex items-center font-mono">
                         {activeReportDetails.proofingRemarks || (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks.")}
                       </div>
@@ -1394,7 +1475,7 @@ export default function CompletedRegistry({
                   </span>
                   <div className="p-3 bg-white rounded-lg border border-slate-350 shadow-sm">
                     <ul className="space-y-1.5 text-[11px] text-slate-850 font-sans">
-                      {activeReportDetails.recommendations && activeReportDetails.recommendations.length > 0 ? (
+                      {Array.isArray(activeReportDetails.recommendations) && activeReportDetails.recommendations.length > 0 ? (
                         activeReportDetails.recommendations.map((r, i) => (
                           <li key={i} className="font-sans font-medium leading-relaxed">
                             {r}

@@ -1,5 +1,5 @@
 import { AppUser, LoginSession } from "./types";
-import { saveDocument, deleteDocument } from "./localDatabase";
+import { saveDocument, deleteDocument, safeLocalStorageSet } from "./localDatabase";
 
 export function getDeviceInfo(): string {
   const ua = navigator.userAgent;
@@ -27,7 +27,7 @@ export function registerSession(user: AppUser) {
   let deviceId = localStorage.getItem("ALW_DEVICE_ID");
   if (!deviceId) {
     deviceId = "DEV-" + Math.random().toString(36).substr(2, 9);
-    localStorage.setItem("ALW_DEVICE_ID", deviceId);
+    safeLocalStorageSet("ALW_DEVICE_ID", deviceId);
   }
 
   const storedSessions = localStorage.getItem("ALW_LOGIN_SESSIONS");
@@ -62,13 +62,13 @@ export function registerSession(user: AppUser) {
   sessions = sessions.filter(s => s.id !== deviceId);
   sessions.push(session);
   
-  localStorage.setItem("ALW_LOGIN_SESSIONS", JSON.stringify(sessions));
+  safeLocalStorageSet("ALW_LOGIN_SESSIONS", JSON.stringify(sessions));
 
   if (recentlySynced) {
     return;
   }
 
-  localStorage.setItem("ALW_LAST_SESSION_CLOUD_SYNC", String(Date.now()));
+  safeLocalStorageSet("ALW_LAST_SESSION_CLOUD_SYNC", String(Date.now()));
 
   // Sync to Firestore only on fresh login, user/role change, or after 60 minutes
   saveDocument("sessions", deviceId, session).catch((err) => {
@@ -92,12 +92,12 @@ export function updateSessionActivity(): boolean {
         lastActive: new Date().toISOString()
       };
       sessions[sessionIndex] = updatedSession;
-      localStorage.setItem("ALW_LOGIN_SESSIONS", JSON.stringify(sessions));
+      safeLocalStorageSet("ALW_LOGIN_SESSIONS", JSON.stringify(sessions));
 
       // Throttle Firestore writes to once every 60 minutes to preserve daily write quota
       const lastCloudSync = Number(localStorage.getItem("ALW_LAST_SESSION_CLOUD_SYNC") || "0");
       if (Date.now() - lastCloudSync >= SESSION_CLOUD_SYNC_INTERVAL_MS) {
-        localStorage.setItem("ALW_LAST_SESSION_CLOUD_SYNC", String(Date.now()));
+        safeLocalStorageSet("ALW_LAST_SESSION_CLOUD_SYNC", String(Date.now()));
         saveDocument("sessions", deviceId, updatedSession).catch((err) => {
           console.warn("Failed to update session activity in Firestore:", err);
         });
@@ -126,7 +126,7 @@ export function removeSession(deviceId: string) {
     try {
       let sessions: LoginSession[] = JSON.parse(storedSessions);
       sessions = sessions.filter(s => s.id !== deviceId);
-      localStorage.setItem("ALW_LOGIN_SESSIONS", JSON.stringify(sessions));
+      safeLocalStorageSet("ALW_LOGIN_SESSIONS", JSON.stringify(sessions));
     } catch (e) {}
   }
 

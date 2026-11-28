@@ -4,6 +4,82 @@
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-slate-55: #f5f7fa;
+  --color-slate-150: #e9eff6;
+  --color-slate-205: #dee5ef;
+  --color-slate-250: #d6dfe9;
+  --color-slate-350: #b0becf;
+  --color-slate-440: #8796ab;
+  --color-slate-450: #7f8ea3;
+  --color-slate-455: #7c8ba0;
+  --color-slate-505: #617085;
+  --color-slate-550: #57657a;
+  --color-slate-605: #455265;
+  --color-slate-650: #3d4a5d;
+  --color-slate-705: #313e51;
+  --color-slate-750: #283548;
+  --color-slate-755: #263245;
+  --color-slate-805: #1c2638;
+  --color-slate-850: #162032;
+  --color-slate-905: #0d1527;
+  --color-slate-955: #020510;
+  --color-slate-1050: #01030a;
+  --color-indigo-5: #f5f7ff;
+  --color-indigo-55: #ebefff;
+  --color-indigo-150: #d3dcfe;
+  --color-indigo-350: #93a3fb;
+  --color-indigo-505: #6163f0;
+  --color-indigo-550: #5955ec;
+  --color-indigo-650: #493de0;
+  --color-indigo-850: #2f287c;
+  --color-indigo-955: #17143f;
+  --color-emerald-150: #bcf5da;
+  --color-emerald-250: #8aeec0;
+  --color-emerald-350: #52e0a5;
+  --color-emerald-450: #22c98d;
+  --color-emerald-550: #0ba874;
+  --color-emerald-555: #0aa471;
+  --color-emerald-605: #059264;
+  --color-emerald-650: #05875d;
+  --color-emerald-750: #056b4d;
+  --color-emerald-805: #065c44;
+  --color-emerald-850: #06553f;
+  --color-emerald-955: #02261b;
+  --color-rose-150: #ffd8de;
+  --color-rose-250: #feb8c3;
+  --color-rose-405: #fb6b82;
+  --color-rose-450: #f85772;
+  --color-rose-505: #f23c5c;
+  --color-rose-550: #eb2f52;
+  --color-rose-650: #d11941;
+  --color-rose-850: #951335;
+  --color-red-55: #fef0f0;
+  --color-red-250: #fdb6b6;
+  --color-red-350: #fa8b8b;
+  --color-red-550: #e53e3e;
+  --color-red-555: #e33b3b;
+  --color-red-650: #cb2121;
+  --color-red-655: #c82020;
+  --color-amber-5: #fffdf5;
+  --color-amber-150: #fdeba6;
+  --color-amber-250: #fcdc6c;
+  --color-amber-350: #f9c93c;
+  --color-amber-405: #f4b71a;
+  --color-amber-450: #f1a810;
+  --color-amber-550: #e68808;
+  --color-amber-805: #8e3e0f;
+  --color-amber-850: #85380f;
+  --color-blue-105: #d6e7fe;
+  --color-blue-350: #7ab3fd;
+  --color-blue-550: #3174f1;
+  --color-sky-650: #0377b4;
+  --color-sky-750: #055f92;
+  --color-stone-150: #eeecea;
+  --color-stone-250: #dedbd7;
+  --color-stone-850: #221f1d;
+  --color-violet-550: #834ef4;
+  --color-yellow-250: #fef08a;
+  --color-yellow-550: #da9f06;
 }
 
 html, body, #root {
@@ -205,10 +281,229 @@ body.pdf-download-active #mobile-hamburger-nav {
     min-width: 0 !important;
   }
 
+  /* Compact 2-page A4 & Letter layout rules strictly for #printable-service-report */
+  #printable-service-report {
+    padding: 2.5mm 3.5mm !important;
+    font-size: 8.5px !important;
+    line-height: 1.18 !important;
+    -webkit-text-size-adjust: 100% !important;
+    text-size-adjust: 100% !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
+  #printable-service-report .font-mono {
+    font-family: Arial, Helvetica, sans-serif !important;
+  }
+
+  #printable-service-report .text-xs,
+  #printable-service-report .text-\[11px\],
+  #printable-service-report .text-\[10\.5px\],
+  #printable-service-report .text-\[10px\] {
+    font-size: 8.5px !important;
+    line-height: 1.18 !important;
+  }
+
+  #printable-service-report .text-\[9\.5px\],
+  #printable-service-report .text-\[9px\] {
+    font-size: 8px !important;
+    line-height: 1.16 !important;
+  }
+
+  #printable-service-report .text-\[8\.5px\],
+  #printable-service-report .text-\[8px\] {
+    font-size: 7.5px !important;
+    line-height: 1.15 !important;
+  }
+
+  #printable-service-report .text-\[12px\],
+  #printable-service-report .text-\[13px\] {
+    font-size: 10px !important;
+    line-height: 1.15 !important;
+  }
+
+  #printable-service-report .text-sm {
+    font-size: 9.5px !important;
+    line-height: 1.18 !important;
+  }
+
+  #printable-service-report input {
+    padding: 1px 4px !important;
+    font-size: 8.5px !important;
+    line-height: 1.15 !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
   /* Keep report section boxes and headings intact across page breaks */
   #printable-service-report > div:not(.pointer-events-none) {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+    margin-top: 0 !important;
+    margin-bottom: 2.5px !important;
+    margin-block-start: 0 !important;
+    margin-block-end: 2.5px !important;
+  }
+
+  #printable-service-report > div:not(.pointer-events-none):last-child {
+    margin-bottom: 0 !important;
+    margin-block-end: 0 !important;
+  }
+
+  #printable-service-report .print-page-break-before {
+    break-before: page !important;
+    page-break-before: always !important;
+    margin-top: 0 !important;
+  }
+
+  #printable-service-report .p-4,
+  #printable-service-report .p-3,
+  #printable-service-report .p-3\.5,
+  #printable-service-report .p-2\.5 {
+    padding: 2.5px 5px !important;
+  }
+
+  #printable-service-report .p-2 {
+    padding: 2px 4px !important;
+  }
+
+  #printable-service-report .p-1 {
+    padding: 1.5px 3px !important;
+  }
+
+  #printable-service-report .py-1 {
+    padding-top: 1.5px !important;
+    padding-bottom: 1.5px !important;
+  }
+
+  #printable-service-report .py-0\.5 {
+    padding-top: 1px !important;
+    padding-bottom: 1px !important;
+  }
+
+  #printable-service-report .space-y-6 > :not(:last-child),
+  #printable-service-report .space-y-3 > :not(:last-child),
+  #printable-service-report .space-y-2 > :not(:last-child),
+  #printable-service-report .space-y-1\.5 > :not(:last-child),
+  #printable-service-report .space-y-1 > :not(:last-child) {
+    margin-top: 0 !important;
+    margin-bottom: 1.5px !important;
+    margin-block-start: 0 !important;
+    margin-block-end: 1.5px !important;
+  }
+
+  #printable-service-report th,
+  #printable-service-report td {
+    padding: 2px 4px !important;
+    font-size: 8px !important;
+    line-height: 1.18 !important;
+  }
+
+  #printable-service-report .w-5.h-5,
+  #printable-service-report .w-4.h-4,
+  #printable-service-report .w-3\.5.h-3\.5 {
+    width: 11px !important;
+    height: 11px !important;
+  }
+
+  #printable-service-report .h-20 {
+    height: 28px !important;
+  }
+
+  #printable-service-report .max-h-16 {
+    max-height: 24px !important;
+  }
+
+  #printable-service-report .text-3xl {
+    font-size: 18px !important;
+    line-height: 1 !important;
+  }
+
+  #printable-service-report .pt-4,
+  #printable-service-report .pt-3 {
+    padding-top: 2.5px !important;
+  }
+
+  #printable-service-report .pb-2,
+  #printable-service-report .pb-1 {
+    padding-bottom: 1.5px !important;
+  }
+
+  #printable-service-report .mb-3,
+  #printable-service-report .mb-2,
+  #printable-service-report .mb-1\.5 {
+    margin-bottom: 2px !important;
+  }
+
+  #printable-service-report .mt-2,
+  #printable-service-report .mt-1\.5,
+  #printable-service-report .mt-1 {
+    margin-top: 1.5px !important;
+  }
+
+  #printable-service-report .gap-2,
+  #printable-service-report .gap-3,
+  #printable-service-report .gap-4 {
+    gap: 4px !important;
+  }
+
+  #printable-service-report .gap-x-3 {
+    column-gap: 6px !important;
+  }
+
+  #printable-service-report .min-w-\[120px\] {
+    min-width: 82px !important;
+  }
+
+  #printable-service-report .min-w-\[100px\] {
+    min-width: 68px !important;
+  }
+
+  #printable-service-report .min-w-\[130px\] {
+    min-width: 90px !important;
+  }
+
+  #printable-service-report .min-h-\[22px\] {
+    min-height: 15px !important;
+  }
+
+  #printable-service-report .w-full.md\:flex-1 {
+    width: auto !important;
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+  }
+
+  #printable-service-report .flex-wrap {
+    flex-wrap: nowrap !important;
+  }
+
+  #printable-service-report .rounded-xl {
+    border-radius: 5px !important;
+  }
+
+  #printable-service-report .leading-relaxed {
+    line-height: 1.18 !important;
+    font-size: 8.5px !important;
+  }
+
+  #printable-service-report > .pointer-events-none {
+    position: fixed !important;
+    inset: 0 !important;
+  }
+
+  #printable-service-report .grid-cols-4 {
+    gap: 4px !important;
+  }
+
+  #printable-service-report .md\:divide-y-0 > :not(:first-child) {
+    border-top-width: 0 !important;
+  }
+
+  #printable-service-report .md\:divide-x > :not(:last-child) {
+    border-bottom-width: 0 !important;
+    border-right-width: 1px !important;
+    border-right-style: solid !important;
+    border-right-color: #475569 !important;
   }
 
   #printable-service-report > div > span:first-child,
@@ -263,7 +558,7 @@ body.pdf-download-active #mobile-hamburger-nav {
 
   @page {
     size: A4 portrait;
-    margin: 10mm 8mm !important; /* Generous top & bottom printable area margins across every page */
+    margin: 3.5mm !important; /* Uniform balanced margins across all four sides */
   }
 
   /* Reset outer application containers so they flow naturally across pages with zero viewport locks */
@@ -279,6 +574,8 @@ body.pdf-download-active #mobile-hamburger-nav {
     margin: 0 !important;
     padding: 0 !important;
     display: block !important;
+    -webkit-text-size-adjust: 100% !important;
+    text-size-adjust: 100% !important;
   }
 
   /* Force responsive desktop multi-column Grid layouts to hold side-by-side on A4 portrait,
@@ -300,11 +597,36 @@ body.pdf-download-active #mobile-hamburger-nav {
   .flex {
     display: flex !important;
   }
+  .flex-col {
+    flex-direction: column !important;
+  }
   .md\:flex-row {
     flex-direction: row !important;
   }
-  .flex-col {
-    flex-direction: column !important;
+  .md\:block {
+    display: block !important;
+  }
+  .md\:items-center {
+    align-items: center !important;
+  }
+  .md\:justify-center {
+    justify-content: center !important;
+  }
+  .md\:text-left {
+    text-align: left !important;
+  }
+  .md\:w-auto {
+    width: auto !important;
+  }
+  .md\:w-3\/12 {
+    width: 25% !important;
+  }
+  .md\:w-4\/12 {
+    width: 33.333333% !important;
+  }
+  .md\:flex-1 {
+    flex: 1 1 0% !important;
+    width: auto !important;
   }
 
   /* Prevent elements like table rows, signature boxes, and key rows from getting sliced in half */

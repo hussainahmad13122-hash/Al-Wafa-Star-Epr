@@ -11,7 +11,8 @@ if (firebaseConfig && firebaseConfig.apiKey && firebaseConfig.apiKey.trim() !== 
   try {
     const apps = getApps();
     app = apps.length > 0 ? apps[0] : initializeApp(firebaseConfig);
-    db = getFirestore(app, (firebaseConfig as any).firestoreDatabaseId);
+    const dbId = (firebaseConfig as any).firestoreDatabaseId;
+    db = dbId ? getFirestore(app, dbId) : getFirestore(app);
     auth = getAuth(app);
   } catch (e) {
     console.warn("Firebase initialization failed in firebase.ts", e);

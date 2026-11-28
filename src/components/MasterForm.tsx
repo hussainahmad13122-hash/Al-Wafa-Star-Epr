@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 // @ts-ignore
 import { 
   FileCheck2, 
@@ -28,7 +29,7 @@ import {
   Check
 } from "lucide-react";
 import { ReportItem, LocationRegistryItem, STANDARD_FACILITIES, EMIRATE_MAPPING_FACILITIES, getCurrentUserPermissions, AppUser } from "../types";
-import { saveDocument, saveStoreValue, subscribeStoreValue } from "../localDatabase";
+import { saveDocument, saveStoreValue, subscribeStoreValue, safeLocalStorageSet } from "../localDatabase";
 import { generateReportHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
 
 interface MasterFormProps {
@@ -266,9 +267,13 @@ function SignaturePad({
       isDrawingRef.current = false;
       const canvas = canvasRef.current;
       if (canvas && hasSignedRef.current) {
-        const dataUrl = canvas.toDataURL("image/png");
-        lastSavedUrlRef.current = dataUrl;
-        onSaveSignature(dataUrl);
+        try {
+          const dataUrl = canvas.toDataURL("image/png");
+          lastSavedUrlRef.current = dataUrl;
+          onSaveSignature(dataUrl);
+        } catch (err) {
+          console.warn("Signature canvas capture warning:", err);
+        }
       }
     }
   };
@@ -380,7 +385,8 @@ export default function MasterForm({
     // Umm Al Quwain: starts at 1000
     // Others/Ajman: starts at 229
     let maxNum = 229;
-    const lowerEmirate = (targetEmirate || "").toLowerCase();
+    const safeEmirate = typeof targetEmirate === "string" && targetEmirate.trim() ? targetEmirate : "Ajman";
+    const lowerEmirate = safeEmirate.toLowerCase();
     if (lowerEmirate === "dubai") {
       maxNum = 300;
     } else if (lowerEmirate === "abu dhabi" || lowerEmirate === "abudhabi") {
@@ -396,7 +402,7 @@ export default function MasterForm({
     }
 
     // Check specific storage key for this Emirate first
-    const key = `ALW_LAST_SL_NO_FOR_${targetEmirate.toUpperCase().replace(/\s+/g, "_")}`;
+    const key = `ALW_LAST_SL_NO_FOR_${safeEmirate.toUpperCase().replace(/\s+/g, "_")}`;
     const storedLast = typeof window !== "undefined" ? localStorage.getItem(key) : null;
     if (storedLast) {
       const parsedStored = parseInt(storedLast, 10);
@@ -406,10 +412,10 @@ export default function MasterForm({
     }
 
     // Scan existing reports for the same Emirate to see if there is any higher serial number
-    if (reports && reports.length > 0) {
+    if (Array.isArray(reports) && reports.length > 0) {
       reports.forEach(r => {
-        if (r.emirate && r.emirate.toLowerCase() === lowerEmirate) {
-          if (r.id) {
+        if (r && typeof r.emirate === "string" && r.emirate.toLowerCase() === lowerEmirate) {
+          if (typeof r.id === "string" && r.id) {
             const parts = r.id.split("-");
             if (parts.length >= 2) {
               const middlePart = parts[1];
@@ -552,7 +558,7 @@ export default function MasterForm({
     e.stopPropagation();
     const nextList = [...deletedFacilities, facName];
     setDeletedFacilities(nextList);
-    localStorage.setItem("ALW_DELETED_FACILITIES", JSON.stringify(nextList));
+    safeLocalStorageSet("ALW_DELETED_FACILITIES", JSON.stringify(nextList));
   };
   const [forceUpdateToggle, setForceUpdateToggle] = useState(0);
 
@@ -625,34 +631,40 @@ export default function MasterForm({
 
   useEffect(() => {
     if (hasRegionalRestriction && userAllowedEmirates.length > 0) {
-      if (!userAllowedEmirates.some((e) => e.toLowerCase() === emirate.toLowerCase())) {
-        setEmirate(userAllowedEmirates[0]);
-        setAddress(userAllowedEmirates[0]);
+      const safeCurrentEmirate = typeof emirate === "string" ? emirate.toLowerCase() : "";
+      const safeNewClinicEmirate = typeof newClinicEmirate === "string" ? newClinicEmirate.toLowerCase() : "";
+      const firstAllowed = typeof userAllowedEmirates[0] === "string" ? userAllowedEmirates[0] : "Ajman";
+      if (!userAllowedEmirates.some((e) => typeof e === "string" && e.toLowerCase() === safeCurrentEmirate)) {
+        setEmirate(firstAllowed);
+        setAddress(firstAllowed);
       }
-      if (!userAllowedEmirates.some((e) => e.toLowerCase() === newClinicEmirate.toLowerCase())) {
-        setNewClinicEmirate(userAllowedEmirates[0]);
+      if (!userAllowedEmirates.some((e) => typeof e === "string" && e.toLowerCase() === safeNewClinicEmirate)) {
+        setNewClinicEmirate(firstAllowed);
       }
     }
   }, [loggedInUser, emirate, newClinicEmirate, hasRegionalRestriction, userAllowedEmirates]);
 
   // Check if clinical facility exists in database registry maps
-  const facilityExists = facilityName.trim() !== "" && locations.some(
-    (l) => l.name?.toLowerCase().trim() === facilityName?.toLowerCase().trim()
+  const safeFacilityNameStr = typeof facilityName === "string" ? facilityName : String(facilityName || "");
+  const facilityExists = safeFacilityNameStr.trim() !== "" && locations.some(
+    (l) => typeof l?.name === "string" && l.name.toLowerCase().trim() === safeFacilityNameStr.toLowerCase().trim()
   );
 
   const handleRegisterNewLocationInline = () => {
-    if (!facilityName.trim()) return;
+    const cleanFac = safeFacilityNameStr.trim();
+    if (!cleanFac) return;
     if (setLocations) {
-      const code = emirate.substring(0, 3).toUpperCase();
+      const safeEm = typeof emirate === "string" && emirate.trim() ? emirate : "Ajman";
+      const code = safeEm.substring(0, 3).toUpperCase();
       const newId = `LOC-${code}-${Math.floor(100 + Math.random() * 900)}`;
       const newLoc: LocationRegistryItem = {
         id: newId,
-        name: facilityName.trim(),
-        emirate: emirate,
-        mapUrl: newLocationMapUrl.trim() || `https://maps.google.com/?q=${encodeURIComponent(facilityName.trim())}`
+        name: cleanFac,
+        emirate: safeEm,
+        mapUrl: newLocationMapUrl.trim() || `https://maps.google.com/?q=${encodeURIComponent(cleanFac)}`
       };
       setLocations(prev => {
-        if (prev.some(l => l.name?.toLowerCase().trim() === facilityName.toLowerCase().trim())) {
+        if (prev.some(l => typeof l?.name === "string" && l.name.toLowerCase().trim() === cleanFac.toLowerCase())) {
           return prev;
         }
         return [...prev, newLoc];
@@ -750,7 +762,7 @@ export default function MasterForm({
   });
 
   useEffect(() => {
-    localStorage.setItem("alwafa_chemical_presets", JSON.stringify(chemicalPresets));
+    safeLocalStorageSet("alwafa_chemical_presets", JSON.stringify(chemicalPresets));
   }, [chemicalPresets]);
 
   // Dynamic set of pre-written dilution options
@@ -776,7 +788,7 @@ export default function MasterForm({
   });
 
   useEffect(() => {
-    localStorage.setItem("alwafa_dilution_presets", JSON.stringify(dilutionPresets));
+    safeLocalStorageSet("alwafa_dilution_presets", JSON.stringify(dilutionPresets));
   }, [dilutionPresets]);
 
   const [activeDilutionDropdownIdx, setActiveDilutionDropdownIdx] = useState<number | null>(null);
@@ -929,14 +941,18 @@ export default function MasterForm({
   // Prefill linkage
   useEffect(() => {
     if (prefilledClient && !editingReport) {
-      setFacilityName(prefilledClient.name || "");
-      setClientId(prefilledClient.id || `ALW-CLI-${Math.floor(3000 + Math.random() * 6000)}`);
-      setContractNo(prefilledClient.contract || "CON-924-ST");
-      setEmirate(prefilledClient.emirate || "Ajman");
-      setFacilityType(prefilledClient.type || "Clinic");
-      setEmail(prefilledClient.email || "");
-      setAddress(prefilledClient.emirate || "Ajman");
-      setGoogleMapLink(`https://maps.google.com/?q=${encodeURIComponent(prefilledClient.name || "")}`);
+      const asStr = (val: any, fallback = "") =>
+        typeof val === "string" ? val : (val && typeof val === "object" && typeof val.name === "string" ? val.name : String(val ?? fallback));
+      const fName = asStr(prefilledClient.name, "");
+      const em = asStr(prefilledClient.emirate, "Ajman") || "Ajman";
+      setFacilityName(fName);
+      setClientId(asStr(prefilledClient.id, `ALW-CLI-${Math.floor(3000 + Math.random() * 6000)}`));
+      setContractNo(asStr(prefilledClient.contract, "CON-924-ST") || "CON-924-ST");
+      setEmirate(em);
+      setFacilityType(asStr(prefilledClient.type, "Clinic") || "Clinic");
+      setEmail(asStr(prefilledClient.email, ""));
+      setAddress(em);
+      setGoogleMapLink(`https://maps.google.com/?q=${encodeURIComponent(fName)}`);
       setShowNotification(true);
       const timer = setTimeout(() => setShowNotification(false), 3500);
       return () => clearTimeout(timer);
@@ -946,8 +962,10 @@ export default function MasterForm({
   // Population linkage for editingReport
   useEffect(() => {
     if (editingReport) {
+      const asStr = (val: any, fallback = "") =>
+        typeof val === "string" ? val : (val && typeof val === "object" && typeof val.name === "string" ? val.name : String(val ?? fallback));
       // 1. Replicating physical form top headers
-      setSlNo(editingReport.id?.split("-")[1] || "0229");
+      setSlNo((typeof editingReport.id === "string" ? editingReport.id.split("-")[1] : "") || "0229");
       
       const getLocalToday = () => {
         const d = new Date();
@@ -955,32 +973,32 @@ export default function MasterForm({
         return d.toISOString().slice(0, 10);
       };
 
-      setDateOfOperation(editingReport.dateOfOperation || getLocalToday());
-      setContractNo(editingReport.contractNo || "");
+      setDateOfOperation(asStr(editingReport.dateOfOperation, getLocalToday()) || getLocalToday());
+      setContractNo(asStr(editingReport.contractNo, ""));
 
       // 2. Client Details
-      setFacilityName(editingReport.facilityName || "");
-      setAddress(editingReport.address || "");
-      setContactPerson(editingReport.contactPerson || "");
-      setEmail(editingReport.email || "");
-      setClientId(editingReport.clientId || "");
-      setBranchName(editingReport.branchName || "Deira Main Center");
-      setFacilityType(editingReport.facilityType || "Clinic");
-      setEmirate(editingReport.emirate || "Ajman");
+      setFacilityName(asStr(editingReport.facilityName, ""));
+      setAddress(asStr(editingReport.address, ""));
+      setContactPerson(asStr(editingReport.contactPerson, ""));
+      setEmail(asStr(editingReport.email, ""));
+      setClientId(asStr(editingReport.clientId, ""));
+      setBranchName(asStr(editingReport.branchName, "Deira Main Center") || "Deira Main Center");
+      setFacilityType(asStr(editingReport.facilityType, "Clinic") || "Clinic");
+      setEmirate(asStr(editingReport.emirate, "Ajman") || "Ajman");
 
       // 3. Time logs
-      if (editingReport.startTime) {
+      if (typeof editingReport.startTime === "string" && editingReport.startTime.trim()) {
         const parts = editingReport.startTime.split(" ");
         if (parts[0]) setStartTime(parts[0]);
         if (parts[1]) setStartAmpm(parts[1].toUpperCase());
       }
-      if (editingReport.endTime) {
+      if (typeof editingReport.endTime === "string" && editingReport.endTime.trim()) {
         const parts = editingReport.endTime.split(" ");
         if (parts[0]) setEndTime(parts[0]);
         if (parts[1]) setEndAmpm(parts[1].toUpperCase());
       }
-      setDuration(editingReport.duration || "45 mins");
-      setTicketNo(editingReport.ticketNo || "");
+      setDuration(asStr(editingReport.duration, "45 mins") || "45 mins");
+      setTicketNo(asStr(editingReport.ticketNo, ""));
 
       // 4. Service Checkboxes / Treatment Checkboxes / Methods Checkboxes
       const newServiceTypes = {
@@ -1001,8 +1019,9 @@ export default function MasterForm({
         SCP: false
       };
 
-      if (editingReport.categories) {
+      if (Array.isArray(editingReport.categories)) {
         editingReport.categories.forEach(cat => {
+          if (typeof cat !== "string") return;
           if (cat in newServiceTypes) {
             newServiceTypes[cat as keyof typeof newServiceTypes] = true;
           }
@@ -1016,8 +1035,9 @@ export default function MasterForm({
       setTreatmentTypes(newTreatmentTypes);
 
       // Areas parsing
-      if (editingReport.areas) {
-        const parsedAreas = editingReport.areas.map(areaText => {
+      if (Array.isArray(editingReport.areas)) {
+        const safeAreas = editingReport.areas.map(a => asStr(a, "")).filter(Boolean);
+        const parsedAreas = safeAreas.map(areaText => {
           const qtyMatch = areaText.match(/^(.*?)\s*\(Qty:\s*(.*?)\)/);
           if (qtyMatch) {
             const areaName = qtyMatch[1].trim();
@@ -1029,7 +1049,7 @@ export default function MasterForm({
           return { areaName: areaText, qty: "1", details: "" };
         });
         setAreaEntriesList(parsedAreas);
-        setCoveredAreaText(editingReport.areas.join("\n"));
+        setCoveredAreaText(safeAreas.join("\n"));
       } else {
         setAreaEntriesList([]);
         setCoveredAreaText("");
@@ -1496,11 +1516,17 @@ export default function MasterForm({
       return;
     }
 
+    const safeSlNo = String(slNo || "").trim();
+    const safeFacilityName = String(facilityName || "").trim();
+    const safeAddress = String(address || "").trim();
+    const safeDateOfOperation = String(dateOfOperation || "").trim();
+    const safeCoveredAreaText = String(coveredAreaText || "").trim();
+
     const errors: Record<string, boolean> = {};
-    if (!slNo.trim()) errors.slNo = true;
-    if (!facilityName.trim()) errors.facilityName = true;
-    if (!address.trim()) errors.address = true;
-    if (!dateOfOperation.trim()) errors.dateOfOperation = true;
+    if (!safeSlNo) errors.slNo = true;
+    if (!safeFacilityName) errors.facilityName = true;
+    if (!safeAddress) errors.address = true;
+    if (!safeDateOfOperation) errors.dateOfOperation = true;
 
     // Ensure at least one Service Type is checked
     const hasServiceType = Object.values(serviceTypes).some(v => v === true);
@@ -1511,7 +1537,7 @@ export default function MasterForm({
     if (!hasTreatmentType) errors.treatmentTypes = true;
 
     // Ensure at least one Treatment Area is filled
-    if (!coveredAreaText.trim()) errors.areaEntriesList = true;
+    if (!safeCoveredAreaText) errors.areaEntriesList = true;
 
     // Ensure at least one application method/treatment method/efficacy checked
     const hasMethods = Object.values(applicationMethods).some(v => v === true) || 
@@ -1813,7 +1839,7 @@ export default function MasterForm({
               });
             }
 
-            localStorage.setItem("ALW_CHEMICAL_INVENTORY", JSON.stringify(inv));
+            safeLocalStorageSet("ALW_CHEMICAL_INVENTORY", JSON.stringify(inv));
 
             // Actually persist the changed chemicals to localDatabase / Firestore!
             changedChemicals.forEach((chemItem) => {
@@ -1835,11 +1861,11 @@ export default function MasterForm({
       } else {
         onAddReport(payload);
         // Save the used slNo to localStorage to keep incrementing nicely next time!
-        const parsedSl = parseInt(slNo, 10);
+        const parsedSl = parseInt(safeSlNo, 10);
         if (!isNaN(parsedSl)) {
-          localStorage.setItem("ALW_LAST_SL_NO", String(parsedSl));
-          const key = `ALW_LAST_SL_NO_FOR_${emirate.toUpperCase().replace(/\s+/g, "_")}`;
-          localStorage.setItem(key, String(parsedSl));
+          safeLocalStorageSet("ALW_LAST_SL_NO", String(parsedSl));
+          const key = `ALW_LAST_SL_NO_FOR_${String(emirate || "Ajman").toUpperCase().replace(/\s+/g, "_")}`;
+          safeLocalStorageSet(key, String(parsedSl));
           // Pre-increment state to make subsequent report creation completely seamless
           setSlNo(String(parsedSl + 1).padStart(4, "0"));
         }
@@ -1857,24 +1883,24 @@ export default function MasterForm({
             const projects = savedProjectsStr ? JSON.parse(savedProjectsStr) : [];
             const projList = Array.isArray(projects) ? projects : [];
 
-            const cleanStr = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "").trim();
+            const cleanStr = (s: any) => (typeof s === "string" ? s : String(s || "")).toLowerCase().replace(/[^a-z0-9]/g, "").trim();
             const facilityClean = cleanStr(facilityName);
 
             const remainingGroups = groups.filter((g: any) => {
-              if (!g.isEmergency) return true;
+              if (!g || !g.isEmergency) return true;
 
               // Match 1: Group name contains facility name or vice versa
               const gNameClean = cleanStr(g.name);
-              if (gNameClean.length > 2 && (gNameClean.includes(facilityClean) || facilityClean.includes(gNameClean))) {
+              if (gNameClean.length > 2 && facilityClean.length > 0 && (gNameClean.includes(facilityClean) || facilityClean.includes(gNameClean))) {
                 return false; // remove/delete
               }
 
               // Match 2: Any task/clinic in group has a project name matching facility name
-              const hasMatchingTask = g.tasks && g.tasks.some((t: any) => {
+              const hasMatchingTask = Array.isArray(g.tasks) && g.tasks.some((t: any) => {
                 const proj = projList.find((p: any) => p.id === t.projectId);
                 if (proj) {
                   const pNameClean = cleanStr(proj.name);
-                  return pNameClean === facilityClean || pNameClean.includes(facilityClean) || facilityClean.includes(pNameClean);
+                  return pNameClean.length > 0 && facilityClean.length > 0 && (pNameClean === facilityClean || pNameClean.includes(facilityClean) || facilityClean.includes(pNameClean));
                 }
                 return false;
               });
@@ -1885,7 +1911,7 @@ export default function MasterForm({
 
               // Match 3: Notes contain the facility name
               const gNotesClean = cleanStr(g.notes);
-              if (gNotesClean.length > 2 && gNotesClean.includes(facilityClean)) {
+              if (gNotesClean.length > 2 && facilityClean.length > 0 && gNotesClean.includes(facilityClean)) {
                 return false; // remove/delete
               }
 
@@ -1893,7 +1919,7 @@ export default function MasterForm({
             });
 
             if (remainingGroups.length !== groups.length) {
-              localStorage.setItem("ALW_MONTHLY_GROUPS_LIST_v2", JSON.stringify(remainingGroups));
+              safeLocalStorageSet("ALW_MONTHLY_GROUPS_LIST_v2", JSON.stringify(remainingGroups));
               saveStoreValue("monthly_groups_list", remainingGroups).catch((err) =>
                 console.log("Sync emergency delete from MasterForm error", err)
               );
@@ -2272,7 +2298,7 @@ export default function MasterForm({
                             if (!parsed[emLower]) parsed[emLower] = [];
                             if (!parsed[emLower].includes(newClinicName.trim())) {
                               parsed[emLower].push(newClinicName.trim());
-                              localStorage.setItem("ALW_CUSTOM_EMIRATE_FACILITIES", JSON.stringify(parsed));
+                              safeLocalStorageSet("ALW_CUSTOM_EMIRATE_FACILITIES", JSON.stringify(parsed));
                             }
                             setFacilityName(newClinicName.trim());
                             setNewClinicName("");
@@ -2319,7 +2345,11 @@ export default function MasterForm({
 
                           // Add ONLY from LocationRegistry (locations)
                           if (locations && locations.length > 0) {
-                            locations.forEach(loc => addFacility(loc.emirate || "Other", loc.name));
+                            locations.forEach(loc => {
+                              const locName = typeof loc?.name === "string" ? loc.name : String((loc?.name as any)?.name || "");
+                              const locEm = typeof loc?.emirate === "string" ? loc.emirate : "Other";
+                              if (locName) addFacility(locEm, locName);
+                            });
                           }
                           
                           let groups = Object.keys(grouped).sort();
@@ -3902,7 +3932,7 @@ export default function MasterForm({
                 </label>
               ))}
             </div>
-            <div className="md:w-4.5/12 w-full md:flex-1 text-left">
+            <div className="w-full md:flex-1 text-left">
               <input
                 type="text"
                 placeholder={language === "bn" ? "রিমার্কস বা মন্তব্য লিখুন..." : "Enter sanitation remarks / comments..."}
@@ -3934,7 +3964,7 @@ export default function MasterForm({
                 </label>
               ))}
             </div>
-            <div className="md:w-4.5/12 w-full md:flex-1 text-left">
+            <div className="w-full md:flex-1 text-left">
               <input
                 type="text"
                 placeholder={language === "bn" ? "রিমার্কস বা মন্তব্য লিখুন..." : "Enter proofing remarks / comments..."}
@@ -4362,8 +4392,8 @@ export default function MasterForm({
       </form>
 
       {/* ================= DYNAMIC SUCCESS & DOWNLOAD PDF MODAL OVERLAY ================= */}
-      {showSuccessModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md no-print-important">
+      {showSuccessModal && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/85 no-print-important">
           <div className="bg-[#FFFDF3] border-2 border-slate-900 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative animate-fade-in text-slate-900 border-t-8 border-t-emerald-500 font-sans">
             
             {/* Close 'X' Button in Top Right */}
@@ -4390,27 +4420,27 @@ export default function MasterForm({
               <p className="text-xs text-slate-600 leading-relaxed font-bold">
                 {editingReport ? (
                   language === "bn" 
-                    ? `ট্রিটমেন্ট অপারেশন লগ কার্ড SL No. ${slNo} সফলভাবে আপডেট এবং সেভ করা হয়েছে।`
-                    : `Treatment Operation log SL No. ${slNo} has been successfully updated and saved into the central registry database.`
+                    ? `ট্রিটমেন্ট অপারেশন লগ কার্ড SL No. ${String(slNo || "")} সফলভাবে আপডেট এবং সেভ করা হয়েছে।`
+                    : `Treatment Operation log SL No. ${String(slNo || "")} has been successfully updated and saved into the central registry database.`
                 ) : (
                   language === "bn" 
-                    ? `ট্রিটমেন্ট অপারেশন লগ কার্ড SL No. ${slNo} ডিজিটাল ক্লাউড লেজার ডাটাবেসে সফলভাবে সংরক্ষিত হয়েছে।`
-                    : `Treatment Operation log SL No. ${slNo} has been successfully compiled and saved into the central registry database.`
+                    ? `ট্রিটমেন্ট অপারেশন লগ কার্ড SL No. ${String(slNo || "")} ডিজিটাল ক্লাউড লেজার ডাটাবেসে সফলভাবে সংরক্ষিত হয়েছে।`
+                    : `Treatment Operation log SL No. ${String(slNo || "")} has been successfully compiled and saved into the central registry database.`
                 )}
               </p>
 
               <div className="p-3.5 bg-slate-100 rounded-xl border border-slate-200 text-left space-y-1.5 font-mono text-[10.5px]">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Log ID:</span>
-                  <span className="font-bold text-slate-800">{createdReport?.id || `REP-${slNo}`}</span>
+                  <span className="font-bold text-slate-800">{String(createdReport?.id || `REP-${slNo}`)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Client / Facility:</span>
-                  <span className="font-bold text-slate-800 truncate max-w-[200px]">{facilityName}</span>
+                  <span className="font-bold text-slate-800 truncate max-w-[200px]">{safeFacilityNameStr}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Operation Date:</span>
-                  <span className="font-bold text-slate-800">{dateOfOperation}</span>
+                  <span className="font-bold text-slate-800">{String(dateOfOperation || "")}</span>
                 </div>
               </div>
 
@@ -4456,7 +4486,8 @@ export default function MasterForm({
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ================= CUSTOM NOTES DRAWER OVERLAY ================= */}

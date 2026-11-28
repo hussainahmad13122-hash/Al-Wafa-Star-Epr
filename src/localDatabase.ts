@@ -25,6 +25,29 @@ import firebaseConfigDefault from "./firebase-applet-config.json";
 
 const STORAGE_PREFIX = "ALW_STANDALONE_DB_";
 
+export function safeLocalStorageSet(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (err) {
+    console.warn(`LocalStorage quota/write warning for key "${key}":`, err);
+    // If writing the duplicate reports cache failed due to 5MB quota, try freeing redundant mirror caches first
+    try {
+      if (key === "ALW_STARE_ERP_REPORTS" || key === STORAGE_PREFIX + "serviceReports") {
+        const redundantKey = key === "ALW_STARE_ERP_REPORTS" ? STORAGE_PREFIX + "serviceReports" : "ALW_STARE_ERP_REPORTS";
+        if (localStorage.getItem(redundantKey)) {
+          localStorage.removeItem(redundantKey);
+          localStorage.setItem(key, value);
+          return true;
+        }
+      }
+    } catch (retryErr) {
+      console.warn(`LocalStorage retry write warning for key "${key}":`, retryErr);
+    }
+    return false;
+  }
+}
+
 const originalConsoleError = console.error;
 console.error = (...args: any[]) => {
   const msg = typeof args[0] === "string" ? args[0] : (args[0]?.message || "");
@@ -295,7 +318,7 @@ export async function initializeFirebaseClient(forceReconnect: boolean = false) 
         ];
         keysToClear.forEach(key => localStorage.removeItem(key));
       }
-      localStorage.setItem("ALW_CURRENT_PROJECT_ID", config.projectId);
+      safeLocalStorageSet("ALW_CURRENT_PROJECT_ID", config.projectId);
     }
 
     if (
@@ -444,7 +467,7 @@ export async function synchronizeDatabase() {
         }
         await commitBatch();
 
-        localStorage.setItem(STORAGE_PREFIX + coll, JSON.stringify(mergedList));
+        safeLocalStorageSet(STORAGE_PREFIX + coll, JSON.stringify(mergedList));
         notifySubscribers(coll, mergedList);
         console.log(
           `Sync complete: Merged "${coll}" with conflict resolution. Total unified items: ${mergedList.length}.`,
@@ -471,7 +494,7 @@ export async function synchronizeDatabase() {
         console.log("Branding sync: Pushed newer local branding to Firestore.");
       } else if (remoteTime > localTime) {
         // Remote is newer: update local storage and notify
-        localStorage.setItem(
+        safeLocalStorageSet(
           STORAGE_PREFIX + "branding",
           JSON.stringify(remoteBranding),
         );
@@ -496,7 +519,7 @@ export async function synchronizeDatabase() {
     });
 
     if (remoteUsers.length > 0) {
-      localStorage.setItem(
+      safeLocalStorageSet(
         STORAGE_PREFIX + "users",
         JSON.stringify(remoteUsers),
       );
@@ -587,7 +610,7 @@ export async function saveDocument(
       list.push(recordPayload);
     }
 
-    localStorage.setItem(STORAGE_PREFIX + collName, JSON.stringify(list));
+    safeLocalStorageSet(STORAGE_PREFIX + collName, JSON.stringify(list));
     notifySubscribers(collName, list);
 
     await ensureFirebaseInitialized();
@@ -663,7 +686,7 @@ export async function saveDocumentsBulk(
     }
 
     if (changed) {
-      localStorage.setItem(STORAGE_PREFIX + collName, JSON.stringify(list));
+      safeLocalStorageSet(STORAGE_PREFIX + collName, JSON.stringify(list));
       notifySubscribers(collName, list);
     }
   } catch (e) {
@@ -686,7 +709,7 @@ export async function deleteDocument(
 
     const list = await getLocalDocuments<any>(collName);
     const filtered = list.filter((r) => r.id !== docId);
-    localStorage.setItem(STORAGE_PREFIX + collName, JSON.stringify(filtered));
+    safeLocalStorageSet(STORAGE_PREFIX + collName, JSON.stringify(filtered));
     notifySubscribers(collName, filtered);
 
     await ensureFirebaseInitialized();
@@ -721,7 +744,7 @@ export async function getDocuments<T>(collName: string): Promise<T[]> {
         }
       });
       // update local cache
-      localStorage.setItem(STORAGE_PREFIX + collName, JSON.stringify(list));
+      safeLocalStorageSet(STORAGE_PREFIX + collName, JSON.stringify(list));
       notifySubscribers(collName, list);
       return list;
     } catch (err) {
@@ -740,7 +763,7 @@ export async function getStoreValue<T>(key: string, defaultVal: T): Promise<T> {
       const docSnap = await getDoc(doc(dbInstance, "store", key));
       if (docSnap.exists() && docSnap.data().value !== undefined) {
         const val = docSnap.data().value;
-        localStorage.setItem(STORAGE_PREFIX + "store_" + key, JSON.stringify(val));
+        safeLocalStorageSet(STORAGE_PREFIX + "store_" + key, JSON.stringify(val));
         return val;
       }
     } catch (err) {
@@ -767,12 +790,12 @@ export async function saveStoreValue<T>(key: string, value: T): Promise<void> {
     }
 
     if (rawCurrent !== newStr) {
-      localStorage.setItem(STORAGE_PREFIX + "store_" + key, newStr);
+      safeLocalStorageSet(STORAGE_PREFIX + "store_" + key, newStr);
       notifySubscribers("store_" + key, value);
     }
 
     const updatedAt = Date.now();
-    localStorage.setItem(STORAGE_PREFIX + "store_meta_" + key, JSON.stringify({ updatedAt }));
+    safeLocalStorageSet(STORAGE_PREFIX + "store_meta_" + key, JSON.stringify({ updatedAt }));
 
     await ensureFirebaseInitialized();
     if (dbInstance) {
@@ -795,7 +818,7 @@ export async function getBrandingData(): Promise<typeof DEFAULT_BRANDING> {
       if (docSnap.exists()) {
         const data = docSnap.data();
         const updated = { ...DEFAULT_BRANDING, ...data };
-        localStorage.setItem(STORAGE_PREFIX + "branding", JSON.stringify(updated));
+        safeLocalStorageSet(STORAGE_PREFIX + "branding", JSON.stringify(updated));
         return updated;
       }
     } catch (err) {
@@ -829,7 +852,7 @@ export async function saveBrandingData(data: any, uploadToFirestore: boolean = t
     const updatedAt = data.updatedAt || Date.now();
     const updated = { ...candidate, updatedAt };
 
-    localStorage.setItem(STORAGE_PREFIX + "branding", JSON.stringify(updated));
+    safeLocalStorageSet(STORAGE_PREFIX + "branding", JSON.stringify(updated));
     notifySubscribers("branding", updated);
 
     await ensureFirebaseInitialized();
@@ -854,7 +877,7 @@ export async function getRegisteredUsers(): Promise<any[]> {
         list.push({ ...d.data(), id: d.id });
       });
       if (list.length > 0) {
-        localStorage.setItem(STORAGE_PREFIX + "users", JSON.stringify(list));
+        safeLocalStorageSet(STORAGE_PREFIX + "users", JSON.stringify(list));
         return list;
       }
     } catch (err) {
@@ -864,7 +887,7 @@ export async function getRegisteredUsers(): Promise<any[]> {
 
   const localUsers = await getLocalDocuments<any>("users");
   if (localUsers.length === 0) {
-    localStorage.setItem(
+    safeLocalStorageSet(
       STORAGE_PREFIX + "users",
       JSON.stringify(DEFAULT_USERS),
     );
@@ -880,7 +903,7 @@ export async function saveRegisteredUsers(users: any[]): Promise<void> {
 
     const nextStr = JSON.stringify(users);
     const prevStr = JSON.stringify(prevUsers);
-    localStorage.setItem(STORAGE_PREFIX + "users", nextStr);
+    safeLocalStorageSet(STORAGE_PREFIX + "users", nextStr);
     if (nextStr !== prevStr) {
       notifySubscribers("users", users);
     }
@@ -1006,7 +1029,7 @@ export function subscribeCollection<T>(
 
             const nextJson = JSON.stringify(list);
             if (nextJson !== localRaw) {
-              localStorage.setItem(STORAGE_PREFIX + collName, nextJson);
+              safeLocalStorageSet(STORAGE_PREFIX + collName, nextJson);
               notifySubscribers(collName, list);
             }
           },
@@ -1137,12 +1160,12 @@ export function subscribeStoreValue<T>(
               } else {
                 const nextJson = JSON.stringify(remoteVal);
                 const prevJson = localStorage.getItem(STORAGE_PREFIX + "store_" + key);
-                localStorage.setItem(
+                safeLocalStorageSet(
                   STORAGE_PREFIX + "store_meta_" + key,
                   JSON.stringify({ updatedAt: remoteTime || Date.now() }),
                 );
                 if (nextJson !== prevJson) {
-                  localStorage.setItem(STORAGE_PREFIX + "store_" + key, nextJson);
+                  safeLocalStorageSet(STORAGE_PREFIX + "store_" + key, nextJson);
                   notifySubscribers("store_" + key, remoteVal);
                 }
               }
@@ -1222,7 +1245,7 @@ export function subscribeBrandingData(
               if (shouldUpdate) {
                 const nextJson = JSON.stringify(remoteVal);
                 if (nextJson !== localRaw) {
-                  localStorage.setItem(STORAGE_PREFIX + "branding", nextJson);
+                  safeLocalStorageSet(STORAGE_PREFIX + "branding", nextJson);
                   notifySubscribers("branding", remoteVal);
                 }
               }
@@ -1269,7 +1292,7 @@ export function subscribeRegisteredUsers(
               const nextJson = JSON.stringify(list);
               const prevJson = localStorage.getItem(STORAGE_PREFIX + "users");
               if (nextJson !== prevJson) {
-                localStorage.setItem(STORAGE_PREFIX + "users", nextJson);
+                safeLocalStorageSet(STORAGE_PREFIX + "users", nextJson);
                 notifySubscribers("users", list);
               }
             }

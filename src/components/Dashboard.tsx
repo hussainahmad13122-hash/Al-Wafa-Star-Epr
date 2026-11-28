@@ -1071,9 +1071,10 @@ export default function Dashboard({
   // Filter completed items and sort chronologically descending
   const filteredCompletedReports = completedReports
     .filter(r => {
-      const matchesSearch = r.facilityName?.toLowerCase().includes(completedSearch.toLowerCase()) || 
-                            r.ticketNo?.toLowerCase().includes(completedSearch.toLowerCase()) ||
-                            r.id?.toLowerCase().includes(completedSearch.toLowerCase());
+      const fNameStr = typeof r.facilityName === "object" ? String((r.facilityName as any)?.name || "") : String(r.facilityName || "");
+      const matchesSearch = fNameStr.toLowerCase().includes(completedSearch.toLowerCase()) || 
+                            String(r.ticketNo || "").toLowerCase().includes(completedSearch.toLowerCase()) ||
+                            String(r.id || "").toLowerCase().includes(completedSearch.toLowerCase());
       let rEmirateClean = (r.emirate || "").trim().toLowerCase();
       // Robust fallback: resolve emirate from registered locations database if the report's emirate is empty or missing
       if (!rEmirateClean && r.facilityName) {
@@ -1996,7 +1997,7 @@ export default function Dashboard({
                         <input
                           type="text"
                           readOnly
-                          value={activeReportDetails.id.split('-')[1] || "0229"}
+                          value={String(activeReportDetails.id || "").split('-')[1] || "0229"}
                           className="w-16 px-1.5 py-0.5 bg-yellow-50/50 border border-red-300 text-red-600 font-bold font-mono text-center rounded outline-none"
                         />
                       </div>
@@ -2059,7 +2060,7 @@ export default function Dashboard({
                   <div className="p-3 space-y-2">
                     <div className="flex items-start gap-1">
                       <span className="font-extrabold text-slate-500 uppercase min-w-[120px] block shrink-0">CLIENT NAME:</span>
-                      <span className="font-black text-slate-900 uppercase">{activeReportDetails.facilityName}</span>
+                      <span className="font-black text-slate-900 uppercase">{typeof activeReportDetails.facilityName === "object" ? (activeReportDetails.facilityName as any)?.name || "" : activeReportDetails.facilityName}</span>
                     </div>
                     <div className="flex items-start gap-1">
                       <span className="font-extrabold text-slate-500 uppercase min-w-[120px] block shrink-0">CONTACT NO. (OPT):</span>
@@ -2147,9 +2148,17 @@ export default function Dashboard({
                   <span className="block font-black uppercase tracking-wider text-slate-900 mb-1.5 border-b border-dashed border-slate-300 pb-1">
                     COVERED AREA DETAILS & FINDINGS:
                   </span>
-                  {activeReportDetails.areas && activeReportDetails.areas.length > 0 ? (
-                    <div className="mt-1.5 p-3.5 bg-[#FFFDF9] border border-slate-300 rounded font-mono text-[11px] font-bold text-slate-850 whitespace-pre-wrap break-words leading-relaxed">
-                      {activeReportDetails.areas.join("\n")}
+                  {Array.isArray(activeReportDetails.areas) && activeReportDetails.areas.length > 0 ? (
+                    <div className="mt-1.5 p-2.5 bg-[#FFFDF9] border border-slate-300 rounded font-mono text-[10px] font-bold text-slate-850 grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-0.5 leading-snug">
+                      {activeReportDetails.areas
+                        .flatMap((a: any) => String(a || "").split(/\r?\n/))
+                        .map((s: string) => s.trim())
+                        .filter(Boolean)
+                        .map((area: string, i: number) => (
+                          <div key={i} className={area.length > 34 ? "col-span-full break-words" : "break-words"}>
+                            • {area}
+                          </div>
+                        ))}
                     </div>
                   ) : (
                     <div className="text-slate-400 italic text-[10px] py-1">
@@ -2187,7 +2196,7 @@ export default function Dashboard({
                     <span className="block font-black uppercase tracking-wider text-slate-900 mb-1.5 border-b border-dashed border-slate-300 pb-1 text-left">
                       {language === "bn" ? "ট্রিটমেন্ট পদ্ধতি (Method of Treatment):" : "METHOD OF TREATMENT:"}
                     </span>
-                    <div className="grid grid-cols-2 gap-1.5 font-bold">
+                    <div className="grid grid-cols-1 gap-1.5 font-bold">
                       {["Space Treatment", "Spot Treatment", "Cracks/Crevices", "Band Treatment"].map((item) => {
                         const isChecked = activeReportDetails.methods?.some(m => m && typeof m === "string" && m.toLowerCase() === item.toLowerCase());
                         return (
@@ -2233,7 +2242,7 @@ export default function Dashboard({
                 </div>
 
                 {/* ================= SECTION 4: INFESTATION MONITORING TABLE ================= */}
-                <div className="border border-slate-800 bg-white p-3 space-y-2">
+                <div className="print-page-break-before border border-slate-800 bg-white p-3 space-y-2">
                   <span className="block font-black uppercase tracking-wider text-slate-900 border-b border-dashed border-slate-300 pb-1 text-[10.5px]">
                     4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:
                   </span>
@@ -2364,7 +2373,7 @@ export default function Dashboard({
                         );
                       })}
                     </div>
-                    <div className="md:w-4.5/12 w-full md:flex-1 text-left">
+                    <div className="w-full md:flex-1 text-left">
                       <div className="w-full bg-[#FFFDF3] border border-slate-300 text-slate-900 font-bold rounded px-2.5 py-1 text-[10.5px] min-h-[22px] flex items-center font-mono">
                         {activeReportDetails.sanitationRemarks || (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks.")}
                       </div>
@@ -2395,7 +2404,7 @@ export default function Dashboard({
                         );
                       })}
                     </div>
-                    <div className="md:w-4.5/12 w-full md:flex-1 text-left">
+                    <div className="w-full md:flex-1 text-left">
                       <div className="w-full bg-[#FFFDF3] border border-slate-300 text-slate-900 font-bold rounded px-2.5 py-1 text-[10.5px] min-h-[22px] flex items-center font-mono">
                         {activeReportDetails.proofingRemarks || (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks.")}
                       </div>
@@ -2413,7 +2422,7 @@ export default function Dashboard({
                   </span>
                   <div className="p-3 bg-white rounded-lg border border-slate-350 shadow-sm">
                     <ul className="space-y-1.5 text-[11px] text-slate-850 font-sans">
-                      {activeReportDetails.recommendations && activeReportDetails.recommendations.length > 0 ? (
+                      {Array.isArray(activeReportDetails.recommendations) && activeReportDetails.recommendations.length > 0 ? (
                         activeReportDetails.recommendations.map((r, i) => (
                           <li key={i} className="font-sans font-medium leading-relaxed">
                             {r}

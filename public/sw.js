@@ -1,4 +1,4 @@
-const CACHE_NAME = 'al-wafa-v4';
+const CACHE_NAME = 'al-wafa-v6';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -39,9 +39,8 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch event interceptor - Stale-While-Revalidate for offline support
+// Fetch event interceptor - Network-First with offline cache fallback
 self.addEventListener('fetch', (event) => {
-  // Avoid caching non-GET, API, or chrome-extension requests
   if (event.request.method !== 'GET' || 
       event.request.url.startsWith('chrome-extension:') || 
       event.request.url.includes('/api/')) {
@@ -49,43 +48,25 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        // Fetch fresh copy in the background to update cache (Stale-while-revalidate)
-        fetch(event.request)
-          .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(event.request, networkResponse);
-              });
-            }
-          })
-          .catch(() => {
-            // Silently absorb fetch failures (meaning device is offline)
-          });
-        return cachedResponse;
-      }
-
-      // If not in cache, fetch from network and dynamically cache the result
-      return fetch(event.request)
-        .then((networkResponse) => {
-          if (!networkResponse || networkResponse.status !== 200 || networkResponse.type !== 'basic') {
-            return networkResponse;
-          }
-
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
           const responseToCache = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseToCache);
           });
-
-          return networkResponse;
-        })
-        .catch(() => {
-          // Fallback to offline index.html if resource is a navigation request
+        }
+        return networkResponse;
+      })
+      .catch(() => {
+        return caches.match(event.request).then((cachedResponse) => {
+          if (cachedResponse) {
+            return cachedResponse;
+          }
           if (event.request.mode === 'navigate') {
             return caches.match('/');
           }
         });
-    })
+      })
   );
 });

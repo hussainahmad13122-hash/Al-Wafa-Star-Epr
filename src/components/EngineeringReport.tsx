@@ -35,6 +35,7 @@ import {
   saveDocumentsBulk,
   deleteDocument,
   subscribeCollection,
+  safeLocalStorageSet,
 } from "../localDatabase";
 
 // Static pre-made professional templates in English, Bengali & Arabic for quick click insertion
@@ -551,7 +552,7 @@ export default function EngineeringReport({
   }, [loggedInUser, selectedEmirate, hasRegionalRestriction, userAllowedEmirates]);
 
   useEffect(() => {
-    localStorage.setItem(
+    safeLocalStorageSet(
       "al-wafa-custom-service-types",
       JSON.stringify(customServiceTypes),
     );
@@ -1899,7 +1900,7 @@ export default function EngineeringReport({
       (list) => {
         if (list) {
           setSavedReports(list);
-          localStorage.setItem("ALW_ENGINEERING_REPORTS", JSON.stringify(list));
+          safeLocalStorageSet("ALW_ENGINEERING_REPORTS", JSON.stringify(list));
         }
       },
     );
@@ -1908,7 +1909,7 @@ export default function EngineeringReport({
 
   // Sync to localStorage only (Firestore saves happen on action)
   useEffect(() => {
-    localStorage.setItem(
+    safeLocalStorageSet(
       "ALW_ENGINEERING_REPORTS",
       JSON.stringify(savedReports),
     );
@@ -2213,7 +2214,7 @@ export default function EngineeringReport({
       updatedReports = [targetReport, ...savedReports];
     }
     setSavedReports(updatedReports);
-    localStorage.setItem(
+    safeLocalStorageSet(
       "ALW_ENGINEERING_REPORTS",
       JSON.stringify(updatedReports),
     );
@@ -2347,7 +2348,7 @@ export default function EngineeringReport({
     // Offline-First: immediately remove from local state
     const updated = savedReports.filter((r) => r.id !== reportToDeleteId);
     setSavedReports(updated);
-    localStorage.setItem("ALW_ENGINEERING_REPORTS", JSON.stringify(updated));
+    safeLocalStorageSet("ALW_ENGINEERING_REPORTS", JSON.stringify(updated));
 
     try {
       await deleteDocument("engineeringReports", reportToDeleteId);

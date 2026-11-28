@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { ReportItem } from "../types";
 import { 
   CheckCircle2, 
@@ -7,11 +7,18 @@ import {
   X,
   Edit3,
   Trash2,
-  Calendar
+  Calendar,
+  Download,
+  FolderDown
 } from "lucide-react";
-import { generateReportHTML, generateEngineeringHTML, printHTMLContent, generateBulkReportsHTML, getReportPdfFilename } from "./ClientDirectory";
+import { generateReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
 import EngineeringReport from "./EngineeringReport";
 import { getDocuments, subscribeCollection } from "../localDatabase";
+import {
+  exportSelectedReportsBatch,
+  BatchExportMode,
+  BatchExportProgress,
+} from "../utils/batchPdfExporter";
 
 interface CustomServiceModuleProps {
   language: "en" | "bn" | "ar";
@@ -128,6 +135,10 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
   const [activeSystemTab, setActiveSystemTab] = useState<"service" | "engineering">("service");
   const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
   const [simulatedPrint, setSimulatedPrint] = useState(false);
+  const [isBatchExporting, setIsBatchExporting] = useState(false);
+  const [batchStatus, setBatchStatus] = useState<BatchExportProgress | null>(null);
+  const [batchNotice, setBatchNotice] = useState<string | null>(null);
+  const batchCancelRef = useRef(false);
 
   useEffect(() => {
     if (!activeReportDetails) return;
@@ -306,27 +317,71 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
     }, 300);
   };
 
-  const handleBulkDownload = async () => {
-    if (selectedReportIds.length === 0) return;
+  const handleCancelBatchExport = () => {
+    batchCancelRef.current = true;
+  };
 
-    const selectedReports = selectedReportIds
-      .map((id) => filteredCompletedReports.find((r) => r.id === id))
-      .filter((r): r is ReportItem => !!r);
+  const handleBatchExport = async (mode: BatchExportMode) => {
+    if (selectedReportIds.length === 0 || isBatchExporting) return;
 
+    const selectedSet = new Set(selectedReportIds);
+    const selectedReports = filteredCompletedReports.filter((r) => selectedSet.has(r.id));
     if (selectedReports.length === 0) return;
 
-    try {
-      const combinedHtml = generateBulkReportsHTML(selectedReports, language);
-      const bulkFileName = language === "bn"
-        ? `সম্মিলিত-রিপোর্ট-${selectedReports.length}`
-        : `Combined-Reports-${selectedReports.length}`;
-      await printHTMLContent(combinedHtml, bulkFileName);
-    } catch (e) {
-      console.error("Bulk printing failed", e);
-      alert("Failed to create bulk PDF view.");
-    }
+    batchCancelRef.current = false;
+    setIsBatchExporting(true);
+    setBatchStatus(null);
+    setBatchNotice(null);
 
-    setSelectedReportIds([]);
+    try {
+      const result = await exportSelectedReportsBatch({
+        reports: selectedReports,
+        language,
+        mode,
+        onProgress: (progress) => setBatchStatus(progress),
+        shouldCancel: () => batchCancelRef.current,
+      });
+
+      if (result.cancelledPicker) {
+        setBatchNotice(
+          language === "bn" ? "ফোল্ডার নির্বাচন বাতিল করা হয়েছে।" : "Folder selection cancelled.",
+        );
+      } else if (result.cancelled) {
+        setBatchNotice(
+          language === "bn"
+            ? `বাতিল করা হয়েছে (${result.completed} / ${result.total} টি সম্পন্ন)।`
+            : `Export cancelled (${result.completed} of ${result.total} completed).`,
+        );
+      } else if (result.savedToFolder) {
+        setSelectedReportIds([]);
+        setBatchNotice(
+          language === "bn"
+            ? `${result.completed} টি PDF ফাইল নির্বাচিত ফোল্ডারে সেভ হয়েছে!`
+            : `Saved ${result.completed} separate PDF files to chosen folder!`,
+        );
+      } else {
+        setSelectedReportIds([]);
+        setBatchNotice(
+          result.fellBackToDownload
+            ? language === "bn"
+              ? `ব্রাউজার সীমাবদ্ধতার কারণে ${result.completed} টি আলাদা PDF ডাউনলোড করা হয়েছে।`
+              : `Folder picker unavailable here; downloaded ${result.completed} separate PDFs directly.`
+            : language === "bn"
+              ? `${result.completed} টি আলাদা PDF সফলভাবে ডাউনলোড হয়েছে!`
+              : `Downloaded ${result.completed} separate PDF files successfully!`,
+        );
+      }
+      setTimeout(() => setBatchNotice(null), 4000);
+    } catch (e) {
+      console.error("Batch PDF export failed", e);
+      setBatchNotice(
+        language === "bn" ? "আলাদা PDF তৈরি করতে সমস্যা হয়েছে।" : "Failed to export separate PDFs.",
+      );
+      setTimeout(() => setBatchNotice(null), 4000);
+    } finally {
+      setBatchStatus(null);
+      setIsBatchExporting(false);
+    }
   };
 
   return (
@@ -423,6 +478,86 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
               </div>
             </div>
           </div>
+
+          {selectedReportIds.length > 0 && (
+            <div className={`p-4 border-b flex flex-col sm:flex-row justify-between items-center gap-3 animate-fadeIn ${
+              isDark ? "bg-indigo-950/40 border-indigo-500/20 text-slate-100" : "bg-indigo-50/70 border-indigo-100 text-indigo-950"
+            }`}>
+              <div className="text-xs font-bold">
+                {language === "bn"
+                  ? `মোট ${new Set(selectedReportIds).size} টি রিপোর্ট নির্বাচিত`
+                  : `${new Set(selectedReportIds).size} report(s) selected`}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => setSelectedReportIds([])}
+                  disabled={isBatchExporting}
+                  className={`px-3 py-1.5 text-[10.5px] rounded-lg font-bold transition cursor-pointer border disabled:opacity-50 ${
+                    isDark ? "bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700" : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
+                  }`}
+                >
+                  {language === "bn" ? "নির্বাচন মুছুন" : "Clear Selection"}
+                </button>
+                <button
+                  onClick={() => handleBatchExport("folder")}
+                  disabled={isBatchExporting}
+                  className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-black rounded-lg text-[10.5px] inline-flex items-center gap-1.5 cursor-pointer transition active:scale-95 shadow-md"
+                >
+                  <FolderDown className="w-3.5 h-3.5" />
+                  <span>{language === "bn" ? "ফোল্ডারে সেভ করুন" : "Save to Folder"}</span>
+                </button>
+                <button
+                  onClick={() => handleBatchExport("download")}
+                  disabled={isBatchExporting}
+                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black rounded-lg text-[10.5px] inline-flex items-center gap-1.5 cursor-pointer transition active:scale-95 shadow-md"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{language === "bn" ? "নির্বাচিত PDF ডাউনলোড" : "Download Selected PDFs"}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {isBatchExporting && batchStatus && (
+            <div className={`p-4 border-b flex flex-col gap-2.5 animate-fadeIn ${
+              isDark ? "bg-emerald-950/30 border-emerald-500/30 text-emerald-200" : "bg-emerald-50 border-emerald-200 text-emerald-950"
+            }`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold min-w-0">
+                  <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-ping shrink-0" />
+                  <span className="truncate">
+                    {batchStatus.mode === "folder"
+                      ? language === "bn"
+                        ? `সেভ হচ্ছে ${batchStatus.current} / ${batchStatus.total}: ${batchStatus.filename}`
+                        : `Saving ${batchStatus.current} of ${batchStatus.total}: ${batchStatus.filename}`
+                      : language === "bn"
+                        ? `ডাউনলোড হচ্ছে ${batchStatus.current} / ${batchStatus.total}: ${batchStatus.filename}`
+                        : `Downloading ${batchStatus.current} of ${batchStatus.total}: ${batchStatus.filename}`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelBatchExport}
+                  className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] font-black cursor-pointer transition active:scale-95 shrink-0"
+                >
+                  {language === "bn" ? "বাতিল করুন" : "Cancel"}
+                </button>
+              </div>
+              <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? "bg-slate-800" : "bg-emerald-100"}`}>
+                <div
+                  className="h-full bg-emerald-500 transition-all duration-300"
+                  style={{ width: `${Math.round((batchStatus.current / Math.max(1, batchStatus.total)) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {batchNotice && !isBatchExporting && (
+            <div className="p-3.5 bg-emerald-500/10 border-b border-emerald-500/20 text-emerald-400 text-xs font-bold flex items-center gap-2 animate-fadeIn">
+              <span className="w-2 h-2 bg-emerald-500 rounded-full" />
+              <span>{batchNotice}</span>
+            </div>
+          )}
 
           <div className={`overflow-x-auto ${isDark ? "bg-slate-800" : "bg-white"} ${selectedReportIds.length > 0 ? "" : "rounded-b-2xl"} min-h-[500px]`}>
             {filteredCompletedReports.length === 0 ? (
@@ -630,9 +765,9 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                               checked={selectedReportIds.includes(report.id)}
                               onChange={(e) => {
                                 if (e.target.checked) {
-                                  setSelectedReportIds(prev => [...prev, report.id]);
+                                  setSelectedReportIds((prev) => Array.from(new Set([...prev, report.id])));
                                 } else {
-                                  setSelectedReportIds(prev => prev.filter(id => id !== report.id));
+                                  setSelectedReportIds((prev) => prev.filter((id) => id !== report.id));
                                 }
                               }}
                               onClick={(e) => e.stopPropagation()}
@@ -648,18 +783,30 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
             )}
           </div>
           {selectedReportIds.length > 0 && (
-            <div className={`p-4 border-t flex items-center justify-between text-xs font-bold ${isDark ? "bg-slate-900/90 border-slate-700 text-slate-300" : "bg-slate-50 border-slate-200 text-slate-700"} rounded-b-2xl`}>
+            <div className={`p-4 border-t flex flex-wrap items-center justify-between gap-2 text-xs font-bold ${isDark ? "bg-slate-900/90 border-slate-700 text-slate-300" : "bg-slate-50 border-slate-200 text-slate-700"} rounded-b-2xl`}>
               <div>
                 {language === "bn" 
-                  ? `মোট ${selectedReportIds.length} টি রিপোর্ট নির্বাচিত` 
-                  : `${selectedReportIds.length} report(s) selected`}
+                  ? `মোট ${new Set(selectedReportIds).size} টি রিপোর্ট নির্বাচিত` 
+                  : `${new Set(selectedReportIds).size} report(s) selected`}
               </div>
-              <button
-                onClick={handleBulkDownload}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-lg text-xs flex items-center gap-1.5 cursor-pointer transition active:scale-95 shadow-md"
-              >
-                📥 <span>{language === "bn" ? "ডাউনলোড করুন" : "Download Selected"}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => handleBatchExport("folder")}
+                  disabled={isBatchExporting}
+                  className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-black rounded-lg text-xs inline-flex items-center gap-1.5 cursor-pointer transition active:scale-95 shadow-md"
+                >
+                  <FolderDown className="w-3.5 h-3.5" />
+                  <span>{language === "bn" ? "ফোল্ডারে সেভ করুন" : "Save to Folder"}</span>
+                </button>
+                <button
+                  onClick={() => handleBatchExport("download")}
+                  disabled={isBatchExporting}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black rounded-lg text-xs inline-flex items-center gap-1.5 cursor-pointer transition active:scale-95 shadow-md"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{language === "bn" ? "নির্বাচিত PDF ডাউনলোড" : "Download Selected PDFs"}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -742,7 +889,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                           <input
                             type="text"
                             readOnly
-                            value={activeReportDetails.id.split('-')[1] || "0229"}
+                            value={String(activeReportDetails.id || "").split('-')[1] || "0229"}
                             className="w-16 px-1.5 py-0.5 bg-yellow-50/50 border border-red-300 text-red-600 font-bold font-mono text-center rounded outline-none"
                           />
                         </div>
@@ -805,7 +952,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                     <div className="p-3 space-y-2">
                       <div className="flex items-start gap-1">
                         <span className="font-extrabold text-slate-500 uppercase min-w-[120px] block shrink-0">CLIENT NAME:</span>
-                        <span className="font-black text-slate-900 uppercase">{activeReportDetails.facilityName}</span>
+                        <span className="font-black text-slate-900 uppercase">{typeof activeReportDetails.facilityName === "object" ? (activeReportDetails.facilityName as any)?.name || "" : activeReportDetails.facilityName}</span>
                       </div>
                       <div className="flex items-start gap-1">
                         <span className="font-extrabold text-slate-500 uppercase min-w-[120px] block shrink-0">CONTACT NO. (OPT):</span>
@@ -893,9 +1040,17 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                     <span className="block font-black uppercase tracking-wider text-slate-900 mb-1.5 border-b border-dashed border-slate-300 pb-1">
                       COVERED AREA DETAILS & FINDINGS:
                     </span>
-                    {activeReportDetails.areas && activeReportDetails.areas.length > 0 ? (
-                      <div className="mt-1.5 p-3.5 bg-[#FFFDF9] border border-slate-300 rounded font-mono text-[11px] font-bold text-slate-850 whitespace-pre-wrap break-words leading-relaxed">
-                        {activeReportDetails.areas.join("\n")}
+                    {Array.isArray(activeReportDetails.areas) && activeReportDetails.areas.length > 0 ? (
+                      <div className="mt-1.5 p-2.5 bg-[#FFFDF9] border border-slate-300 rounded font-mono text-[10px] font-bold text-slate-850 grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-0.5 leading-snug">
+                        {activeReportDetails.areas
+                          .flatMap((a: any) => String(a || "").split(/\r?\n/))
+                          .map((s: string) => s.trim())
+                          .filter(Boolean)
+                          .map((area: string, i: number) => (
+                            <div key={i} className={area.length > 34 ? "col-span-full break-words" : "break-words"}>
+                              • {area}
+                            </div>
+                          ))}
                       </div>
                     ) : (
                       <div className="text-slate-400 italic text-[10px] py-1">
@@ -933,7 +1088,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                       <span className="block font-black uppercase tracking-wider text-slate-900 mb-1.5 border-b border-dashed border-slate-300 pb-1 text-left">
                         {language === "bn" ? "ট্রিটমেন্ট পদ্ধতি (Method of Treatment):" : "METHOD OF TREATMENT:"}
                       </span>
-                      <div className="grid grid-cols-2 gap-1.5 font-bold">
+                      <div className="grid grid-cols-1 gap-1.5 font-bold">
                         {["Space Treatment", "Spot Treatment", "Cracks/Crevices", "Band Treatment"].map((item) => {
                           const isChecked = activeReportDetails.methods?.some(m => m && typeof m === "string" && m.toLowerCase() === item.toLowerCase());
                           return (
@@ -979,7 +1134,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                   </div>
 
                   {/* ================= SECTION 4: INFESTATION MONITORING TABLE ================= */}
-                  <div className="border border-slate-800 bg-white p-3 space-y-2 relative z-10">
+                  <div className="print-page-break-before border border-slate-800 bg-white p-3 space-y-2 relative z-10">
                     <span className="block font-black uppercase tracking-wider text-slate-900 border-b border-dashed border-slate-300 pb-1 text-[10.5px]">
                       4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:
                     </span>
@@ -1110,7 +1265,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                           );
                         })}
                       </div>
-                      <div className="md:w-4.5/12 w-full md:flex-1 text-left">
+                      <div className="w-full md:flex-1 text-left">
                         <div className="w-full bg-[#FFFDF3] border border-slate-300 text-slate-900 font-bold rounded px-2.5 py-1 text-[10.5px] min-h-[22px] flex items-center font-mono">
                           {activeReportDetails.sanitationRemarks || (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks.")}
                         </div>
@@ -1141,7 +1296,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                           );
                         })}
                       </div>
-                      <div className="md:w-4.5/12 w-full md:flex-1 text-left">
+                      <div className="w-full md:flex-1 text-left">
                         <div className="w-full bg-[#FFFDF3] border border-slate-300 text-slate-900 font-bold rounded px-2.5 py-1 text-[10.5px] min-h-[22px] flex items-center font-mono">
                           {activeReportDetails.proofingRemarks || (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks.")}
                         </div>
@@ -1157,7 +1312,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                     </span>
                     <div className="p-3 bg-white rounded-lg border border-slate-350 shadow-sm">
                       <ul className="space-y-1.5 text-[11px] text-slate-850 font-sans">
-                        {activeReportDetails.recommendations && activeReportDetails.recommendations.length > 0 ? (
+                        {Array.isArray(activeReportDetails.recommendations) && activeReportDetails.recommendations.length > 0 ? (
                           activeReportDetails.recommendations.map((r, i) => (
                             <li key={i} className="font-sans font-medium leading-relaxed">
                               {r}

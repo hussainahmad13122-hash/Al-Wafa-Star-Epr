@@ -63,6 +63,7 @@ import {
   subscribeStoreValue,
   saveRegisteredUsers,
   isFirebaseCloudConnected,
+  safeLocalStorageSet,
 } from "./localDatabase";
 
 export default function App() {
@@ -83,12 +84,12 @@ export default function App() {
 
   const handleSetThemeMode = (mode: "dark" | "light") => {
     setThemeMode(mode);
-    localStorage.setItem("ALW_THEME_MODE", mode);
+    safeLocalStorageSet("ALW_THEME_MODE", mode);
   };
 
   const handleSetThemeColor = (color: string) => {
     setThemeColor(color);
-    localStorage.setItem("ALW_THEME_COLOR", color);
+    safeLocalStorageSet("ALW_THEME_COLOR", color);
   };
 
   // Generate dynamic CSS variables to perfectly override classes globally
@@ -524,12 +525,12 @@ export default function App() {
     let changed = false;
     if (profileUser === "Superintendent Hamdy") {
       setProfileUser("Al Wafa Star Pest Control");
-      localStorage.setItem("ALW_STAR_PROFILE_USER", "Al Wafa Star Pest Control");
+      safeLocalStorageSet("ALW_STAR_PROFILE_USER", "Al Wafa Star Pest Control");
       changed = true;
     }
     if (profileEmail === "allitokmal@gmail.com") {
       setProfileEmail("hussainahmad13122@gmail.com");
-      localStorage.setItem("ALW_STAR_PROFILE_EMAIL", "hussainahmad13122@gmail.com");
+      safeLocalStorageSet("ALW_STAR_PROFILE_EMAIL", "hussainahmad13122@gmail.com");
       changed = true;
     }
     if (changed) {
@@ -562,7 +563,7 @@ export default function App() {
   });
 
   useEffect(() => {
-    localStorage.setItem("ALW_LOCATIONS_REGISTRY", JSON.stringify(locations));
+    safeLocalStorageSet("ALW_LOCATIONS_REGISTRY", JSON.stringify(locations));
   }, [locations]);
 
   // Supervisors registry persistent state
@@ -582,7 +583,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    localStorage.setItem(
+    safeLocalStorageSet(
       "ALW_SUPERVISORS_REGISTRY",
       JSON.stringify(supervisors),
     );
@@ -912,8 +913,8 @@ export default function App() {
         if (list) {
           const nextJson = JSON.stringify(list);
           if (localStorage.getItem("ALW_STAR_USERS") !== nextJson) {
-            localStorage.setItem("ALW_STAR_USERS", nextJson);
-            localStorage.setItem("ALW_STANDALONE_DB_users", nextJson);
+            safeLocalStorageSet("ALW_STAR_USERS", nextJson);
+            safeLocalStorageSet("ALW_STANDALONE_DB_users", nextJson);
             window.dispatchEvent(new Event("auth_update"));
           }
         }
@@ -924,7 +925,7 @@ export default function App() {
       if (b.companyBrand) {
         setCompanyBrand((curr) => {
           if (curr !== b.companyBrand) {
-            localStorage.setItem("ALW_STAR_COMPANY_BRAND", b.companyBrand);
+            safeLocalStorageSet("ALW_STAR_COMPANY_BRAND", b.companyBrand);
             return b.companyBrand;
           }
           return curr;
@@ -933,7 +934,7 @@ export default function App() {
       if (b.companySubtitle) {
         setCompanySubtitle((curr) => {
           if (curr !== b.companySubtitle) {
-            localStorage.setItem(
+            safeLocalStorageSet(
               "ALW_STAR_COMPANY_SUBTITLE",
               b.companySubtitle,
             );
@@ -945,7 +946,7 @@ export default function App() {
       if (b.profileUser) {
         setProfileUser((curr) => {
           if (curr !== b.profileUser) {
-            localStorage.setItem("ALW_STAR_PROFILE_USER", b.profileUser);
+            safeLocalStorageSet("ALW_STAR_PROFILE_USER", b.profileUser);
             return b.profileUser;
           }
           return curr;
@@ -954,7 +955,7 @@ export default function App() {
       if (b.profileEmail) {
         setProfileEmail((curr) => {
           if (curr !== b.profileEmail) {
-            localStorage.setItem("ALW_STAR_PROFILE_EMAIL", b.profileEmail);
+            safeLocalStorageSet("ALW_STAR_PROFILE_EMAIL", b.profileEmail);
             return b.profileEmail;
           }
           return curr;
@@ -963,7 +964,7 @@ export default function App() {
       if (b.profileAvatarUrl !== undefined) {
         setProfileAvatarUrl((curr) => {
           if (curr !== b.profileAvatarUrl) {
-            localStorage.setItem(
+            safeLocalStorageSet(
               "ALW_STAR_PROFILE_AVATAR",
               b.profileAvatarUrl || "",
             );
@@ -975,7 +976,7 @@ export default function App() {
       if (b.appPassword) {
         setAppPassword((curr) => {
           if (curr !== b.appPassword) {
-            localStorage.setItem("ALW_STAR_APP_PASSWORD", b.appPassword);
+            safeLocalStorageSet("ALW_STAR_APP_PASSWORD", b.appPassword);
             return b.appPassword;
           }
           return curr;
@@ -998,7 +999,7 @@ export default function App() {
       DEFAULT_ROLE_PERMISSIONS,
       (perms) => {
         setRolePermissions(perms);
-        localStorage.setItem("ALW_ROLE_PERMISSIONS", JSON.stringify(perms));
+        safeLocalStorageSet("ALW_ROLE_PERMISSIONS", JSON.stringify(perms));
       },
     );
 
@@ -1009,7 +1010,7 @@ export default function App() {
         if (list) {
           setReports((curr) => {
             if (JSON.stringify(curr) !== JSON.stringify(list)) {
-              localStorage.setItem(
+              safeLocalStorageSet(
                 "ALW_STARE_ERP_REPORTS",
                 JSON.stringify(list),
               );
@@ -1026,7 +1027,7 @@ export default function App() {
       "chemicalInventory",
       (list) => {
         if (list) {
-          localStorage.setItem("ALW_CHEMICAL_INVENTORY", JSON.stringify(list));
+          safeLocalStorageSet("ALW_CHEMICAL_INVENTORY", JSON.stringify(list));
         }
       }
     );
@@ -1038,7 +1039,7 @@ export default function App() {
         if (list) {
           setLocations((curr) => {
             if (JSON.stringify(curr) !== JSON.stringify(list)) {
-              localStorage.setItem(
+              safeLocalStorageSet(
                 "ALW_LOCATIONS_REGISTRY",
                 JSON.stringify(list),
               );
@@ -1057,7 +1058,7 @@ export default function App() {
         if (list) {
           setSupervisors((curr) => {
             if (JSON.stringify(curr) !== JSON.stringify(list)) {
-              localStorage.setItem(
+              safeLocalStorageSet(
                 "ALW_SUPERVISORS_REGISTRY",
                 JSON.stringify(list),
               );
@@ -1118,7 +1119,7 @@ export default function App() {
          }
       }, 50);
 
-      localStorage.setItem("ALW_STARE_ERP_REPORTS", JSON.stringify(newReports));
+      safeLocalStorageSet("ALW_STARE_ERP_REPORTS", JSON.stringify(newReports));
       return newReports;
     });
   };
@@ -1137,7 +1138,7 @@ export default function App() {
       } else {
         updated = [newReport, ...prev];
       }
-      localStorage.setItem("ALW_STARE_ERP_REPORTS", JSON.stringify(updated));
+      safeLocalStorageSet("ALW_STARE_ERP_REPORTS", JSON.stringify(updated));
       return updated;
     });
 
@@ -1160,7 +1161,7 @@ export default function App() {
       const updated = prev.map((r) =>
         r.id === updatedReport.id ? updatedReport : r,
       );
-      localStorage.setItem("ALW_STARE_ERP_REPORTS", JSON.stringify(updated));
+      safeLocalStorageSet("ALW_STARE_ERP_REPORTS", JSON.stringify(updated));
       return updated;
     });
     setEditingReport(null);
@@ -1182,7 +1183,7 @@ export default function App() {
     // Offline-First: update local state instantly using functional updates
     setReports((prev) => {
       const updated = prev.filter((r) => r.id !== id);
-      localStorage.setItem("ALW_STARE_ERP_REPORTS", JSON.stringify(updated));
+      safeLocalStorageSet("ALW_STARE_ERP_REPORTS", JSON.stringify(updated));
       return updated;
     });
 
@@ -1590,16 +1591,20 @@ export default function App() {
 
   const filteredReports = hasRegionalRestriction
     ? reports.filter((r) => {
-        const rEmirate = (r.emirate || "").trim().toLowerCase();
-        if (rEmirate && userAllowedEmirates.some((e) => e.toLowerCase() === rEmirate)) {
+        if (!r) return false;
+        const rEmirate = typeof r.emirate === "string" ? r.emirate.trim().toLowerCase() : "";
+        if (rEmirate && userAllowedEmirates.some((e) => typeof e === "string" && e.toLowerCase() === rEmirate)) {
           return true;
         }
-        const matchedLoc = locations.find(
-          (l) => l.name && r.facilityName && l.name.trim().toLowerCase() === r.facilityName.trim().toLowerCase()
-        );
+        const rFacName = typeof r.facilityName === "string" ? r.facilityName.trim().toLowerCase() : "";
+        const matchedLoc = rFacName
+          ? locations.find(
+              (l) => typeof l?.name === "string" && l.name.trim().toLowerCase() === rFacName
+            )
+          : undefined;
         if (matchedLoc) {
-          const locEmirate = (matchedLoc.emirate || "").trim().toLowerCase();
-          if (locEmirate && userAllowedEmirates.some((e) => e.toLowerCase() === locEmirate)) {
+          const locEmirate = typeof matchedLoc.emirate === "string" ? matchedLoc.emirate.trim().toLowerCase() : "";
+          if (locEmirate && userAllowedEmirates.some((e) => typeof e === "string" && e.toLowerCase() === locEmirate)) {
             return true;
           }
         }
@@ -1609,13 +1614,13 @@ export default function App() {
 
   const filteredLocations = hasRegionalRestriction
     ? locations.filter((l) =>
-        userAllowedEmirates.some((e) => e.toLowerCase() === (l.emirate || "").toLowerCase())
+        userAllowedEmirates.some((e) => typeof e === "string" && e.toLowerCase() === (typeof l?.emirate === "string" ? l.emirate : "").toLowerCase())
       )
     : locations;
 
   const filteredSupervisors = hasRegionalRestriction
     ? supervisors.filter((s) =>
-        userAllowedEmirates.some((e) => e.toLowerCase() === (s.emirate || "").toLowerCase())
+        userAllowedEmirates.some((e) => typeof e === "string" && e.toLowerCase() === (typeof s?.emirate === "string" ? s.emirate : "").toLowerCase())
       )
     : supervisors;
 
