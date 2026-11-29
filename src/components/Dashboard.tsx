@@ -40,6 +40,7 @@ import {
   Download
 } from "lucide-react";
 import { generateReportHTML, generateBrowserPrintReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
+import { allocateNextSerial, peekNextSerial, extractCleanSerial } from "../utils/serialManager";
 
 const formatFacilityType = (type: string, lang: "en" | "ar" | "bn") => {
   if (!type) return "";
@@ -876,7 +877,8 @@ export default function Dashboard({
     if (creatingPartialCenterName && onUpdateReports) {
       const targetState = creatingPartialCenterName.toLowerCase().includes("dubai") ? "Dubai" : 
                           creatingPartialCenterName.toLowerCase().includes("sharjah") ? "Sharjah" : "Ajman";
-      const newId = `REP-PARTIAL-${Math.floor(100 + Math.random() * 900)}-AL`;
+      const seqSl = allocateNextSerial();
+      const newId = `REP-${seqSl}-${Date.now().toString().slice(-3)}`;
       const newReport: ReportItem = {
         id: newId,
         facilityName: creatingPartialCenterName,
@@ -894,7 +896,8 @@ export default function Dashboard({
         endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
         validity: "Monthly Cycle",
         dateOfOperation: new Date().toISOString().split("T")[0],
-        ticketNo: `TKT-PARTIAL-${Math.floor(10000 + Math.random() * 90000)}`,
+        slNo: seqSl,
+        ticketNo: seqSl,
         startTime: "10:00",
         endTime: "11:00",
         duration: "1h",
@@ -985,7 +988,7 @@ export default function Dashboard({
       endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
       validity: "Monthly Cycle",
       dateOfOperation: new Date().toISOString().split("T")[0],
-      ticketNo: `TKT-${Math.floor(10000 + Math.random() * 90000)}-AL`,
+      ticketNo: peekNextSerial(),
       startTime: "10:00",
       endTime: "11:30",
       duration: "1h 30m",
@@ -1989,16 +1992,16 @@ export default function Dashboard({
 
                 {/* ================= PAPER HEADER BLOCK ================= */}
                 <div className="border border-slate-800 p-3 mb-3 bg-white relative z-10">
-                  <div className="flex flex-col md:flex-row justify-between items-center gap-3 pb-2 border-b border-slate-300 text-center md:text-left">
+                  <div className="flex flex-col min-[460px]:flex-row justify-between items-center gap-2 sm:gap-3 pb-2 border-b border-slate-300 text-center min-[460px]:text-left">
                     
                     {/* Left Header info */}
-                    <div className="space-y-1.5 w-full md:w-auto text-left">
+                    <div className="space-y-1.5 w-full min-[460px]:w-auto shrink-0 text-left">
                       <div className="flex items-center gap-1 font-semibold text-xs">
                         <span className="text-slate-500 font-mono">SL. No</span>
                         <input
                           type="text"
                           readOnly
-                          value={String(activeReportDetails.id || "").split('-')[1] || "0229"}
+                          value={extractCleanSerial(activeReportDetails, "0429")}
                           className="w-16 px-1.5 py-0.5 bg-yellow-50/50 border border-red-300 text-red-600 font-bold font-mono text-center rounded outline-none"
                         />
                       </div>
@@ -2026,7 +2029,7 @@ export default function Dashboard({
                     </div>
 
                     {/* Central Star & Trademark block */}
-                    <div className="flex flex-col items-center">
+                    <div className="flex-1 flex flex-col items-center justify-center min-w-0">
                       <div className="flex items-center gap-2.5 py-0.5">
                         <span className="text-3xl text-[#ED1C24] block leading-none shrink-0" style={{ filter: "drop-shadow(0 0 2px rgba(237,28,36,0.3))" }}>★</span>
                         <div className="text-left font-serif">
@@ -2045,7 +2048,7 @@ export default function Dashboard({
                     </div>
 
                     {/* Right spacer */}
-                    <div className="hidden md:block w-32"></div>
+                    <div className="hidden sm:block sm:w-20 md:w-32 shrink-0"></div>
 
                   </div>
 

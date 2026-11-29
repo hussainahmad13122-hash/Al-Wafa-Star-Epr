@@ -31,6 +31,14 @@ import {
 import { ReportItem, LocationRegistryItem, STANDARD_FACILITIES, EMIRATE_MAPPING_FACILITIES, getCurrentUserPermissions, AppUser } from "../types";
 import { saveDocument, saveStoreValue, subscribeStoreValue, safeLocalStorageSet } from "../localDatabase";
 import { generateReportHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
+import {
+  peekNextSerial,
+  recordUsedSerial,
+  subscribeSerialCounter,
+  extractCleanSerial,
+  parseSerialDigits,
+  formatSerialNumber
+} from "../utils/serialManager";
 
 interface MasterFormProps {
   onAddReport: (report: ReportItem) => void;
@@ -374,114 +382,23 @@ export default function MasterForm({
     return initialEmirate;
   });
 
-  // Helper to calculate next serial number per Emirate
-  const getNextSlNoForEmirate = (targetEmirate: string): string => {
-    // Determine default base starting number based on the Emirate
-    // Dubai: starts at 300 (so the first report is 301, then 302, as requested)
-    // Abu Dhabi: starts at 5000
-    // Sharjah: starts at 3000
-    // Fujairah: starts at 1500
-    // Ras Al Khaimah: starts at 1200
-    // Umm Al Quwain: starts at 1000
-    // Others/Ajman: starts at 229
-    let maxNum = 229;
-    const safeEmirate = typeof targetEmirate === "string" && targetEmirate.trim() ? targetEmirate : "Ajman";
-    const lowerEmirate = safeEmirate.toLowerCase();
-    if (lowerEmirate === "dubai") {
-      maxNum = 300;
-    } else if (lowerEmirate === "abu dhabi" || lowerEmirate === "abudhabi") {
-      maxNum = 5000;
-    } else if (lowerEmirate === "sharjah") {
-      maxNum = 3000;
-    } else if (lowerEmirate === "fujairah") {
-      maxNum = 1500;
-    } else if (lowerEmirate === "ras al khaimah") {
-      maxNum = 1200;
-    } else if (lowerEmirate === "umm al quwain" || lowerEmirate === "umm alquwain") {
-      maxNum = 1000;
-    }
+  const hasManualSlEditRef = useRef(false);
 
-    // Check specific storage key for this Emirate first
-    const key = `ALW_LAST_SL_NO_FOR_${safeEmirate.toUpperCase().replace(/\s+/g, "_")}`;
-    const storedLast = typeof window !== "undefined" ? localStorage.getItem(key) : null;
-    if (storedLast) {
-      const parsedStored = parseInt(storedLast, 10);
-      if (!isNaN(parsedStored) && parsedStored > maxNum) {
-        maxNum = parsedStored;
-      }
-    }
+  // Replicating physical form top headers — unified sequential serial starting after 428 (0429)
+  const [slNo, setSlNo] = useState(() => peekNextSerial());
 
-    // Scan existing reports for the same Emirate to see if there is any higher serial number
-    if (Array.isArray(reports) && reports.length > 0) {
-      reports.forEach(r => {
-        if (r && typeof r.emirate === "string" && r.emirate.toLowerCase() === lowerEmirate) {
-          if (typeof r.id === "string" && r.id) {
-            const parts = r.id.split("-");
-            if (parts.length >= 2) {
-              const middlePart = parts[1];
-              const parsed = parseInt(middlePart, 10);
-              if (!isNaN(parsed) && parsed > 0 && parsed < 99999) {
-                if (parsed > maxNum) {
-                  maxNum = parsed;
-                }
-              }
-            }
-          }
-        }
-      });
-    }
-
-    return String(maxNum + 1).padStart(4, "0");
-  };
-
-  // Replicating physical form top headers
-  const [slNo, setSlNo] = useState(() => {
-    // Determine the initial emirate to use
-    let initialEmirate = "Ajman";
-    const loggedInUserStrRaw = typeof window !== "undefined" ? (localStorage.getItem("ALW_STAR_LOGGED_IN_USER") || sessionStorage.getItem("ALW_STAR_LOGGED_IN_USER") || localStorage.getItem("ALW_LOGGED_IN_USER_V2")) : null;
-    if (loggedInUserStrRaw) {
-      try {
-        const u = JSON.parse(loggedInUserStrRaw);
-        if (u && u.role !== "Admin" && u.allowedEmirates && u.allowedEmirates.length > 0) {
-          initialEmirate = u.allowedEmirates[0];
-        }
-      } catch (e) {}
-    }
-
-    let maxNum = 229;
-    const lowerEmirate = initialEmirate.toLowerCase();
-    if (lowerEmirate === "dubai") {
-      maxNum = 300;
-    } else if (lowerEmirate === "abu dhabi" || lowerEmirate === "abudhabi") {
-      maxNum = 5000;
-    } else if (lowerEmirate === "sharjah") {
-      maxNum = 3000;
-    } else if (lowerEmirate === "fujairah") {
-      maxNum = 1500;
-    } else if (lowerEmirate === "ras al khaimah") {
-      maxNum = 1200;
-    } else if (lowerEmirate === "umm al quwain" || lowerEmirate === "umm alquwain") {
-      maxNum = 1000;
-    }
-
-    const key = `ALW_LAST_SL_NO_FOR_${initialEmirate.toUpperCase().replace(/\s+/g, "_")}`;
-    const storedLast = typeof window !== "undefined" ? localStorage.getItem(key) : null;
-    if (storedLast) {
-      const parsedStored = parseInt(storedLast, 10);
-      if (!isNaN(parsedStored) && parsedStored > maxNum) {
-        maxNum = parsedStored;
-      }
-    }
-    return String(maxNum + 1).padStart(4, "0");
-  });
-
-  // Auto-calculate and advance serial number on mount, reports list, or emirate change
+  // Sync sequential serial number across devices & updates unless user manually typed a custom serial
   useEffect(() => {
-    if (!editingReport) {
-      const nextVal = getNextSlNoForEmirate(emirate);
-      setSlNo(nextVal);
+    if (!editingReport && !hasManualSlEditRef.current) {
+      setSlNo(peekNextSerial());
     }
-  }, [reports, editingReport, emirate]);
+    const unsub = subscribeSerialCounter((nextSerial) => {
+      if (!editingReport && !hasManualSlEditRef.current) {
+        setSlNo(nextSerial);
+      }
+    });
+    return () => unsub();
+  }, [editingReport]);
 
   const [dateOfOperation, setDateOfOperation] = useState(() => {
     const d = new Date();
@@ -965,7 +882,9 @@ export default function MasterForm({
       const asStr = (val: any, fallback = "") =>
         typeof val === "string" ? val : (val && typeof val === "object" && typeof val.name === "string" ? val.name : String(val ?? fallback));
       // 1. Replicating physical form top headers
-      setSlNo((typeof editingReport.id === "string" ? editingReport.id.split("-")[1] : "") || "0229");
+      hasManualSlEditRef.current = false;
+      const loadedSl = extractCleanSerial(editingReport, peekNextSerial());
+      setSlNo(loadedSl);
       
       const getLocalToday = () => {
         const d = new Date();
@@ -998,7 +917,7 @@ export default function MasterForm({
         if (parts[1]) setEndAmpm(parts[1].toUpperCase());
       }
       setDuration(asStr(editingReport.duration, "45 mins") || "45 mins");
-      setTicketNo(asStr(editingReport.ticketNo, ""));
+      setTicketNo(loadedSl);
 
       // 4. Service Checkboxes / Treatment Checkboxes / Methods Checkboxes
       const newServiceTypes = {
@@ -1361,7 +1280,11 @@ export default function MasterForm({
   };
 
   const handleDownloadPDF = async () => {
-    const defaultName = `AlWafaStar-Report-${slNo || "0229"}-${Date.now().toString().slice(-3)}`;
+    const activeSl =
+      showSuccessModal && createdReport
+        ? extractCleanSerial(createdReport, slNo || peekNextSerial())
+        : String(slNo || "").trim() || peekNextSerial();
+    const defaultName = `AlWafaStar-Report-${activeSl}-${Date.now().toString().slice(-3)}`;
     const customFileName = defaultName;
 
     const loggedInUserStrRaw = localStorage.getItem("ALW_STAR_LOGGED_IN_USER") || sessionStorage.getItem("ALW_STAR_LOGGED_IN_USER") || localStorage.getItem("ALW_LOGGED_IN_USER_V2");
@@ -1414,9 +1337,14 @@ export default function MasterForm({
       }
     });
 
-    const payload: ReportItem = {
+    const downloadSl =
+      showSuccessModal && createdReport
+        ? extractCleanSerial(createdReport, slNo || peekNextSerial())
+        : String(slNo || "").trim() || peekNextSerial();
+
+    const payload: ReportItem = showSuccessModal && createdReport ? createdReport : {
       ...editingReport, // preserve other fields of the report being edited
-      id: editingReport ? editingReport.id : `REP-${slNo || "0229"}-${Date.now().toString().slice(-3)}`,
+      id: editingReport ? editingReport.id : `REP-${downloadSl}-${Date.now().toString().slice(-3)}`,
       updatedAt: Date.now(),
       createdBy: editingReport?.createdBy || (activeFormUser ? {
         username: activeFormUser.username,
@@ -1437,7 +1365,8 @@ export default function MasterForm({
       endDate: "2026-12-31",
       validity: "Quarterly",
       dateOfOperation,
-      ticketNo,
+      slNo: downloadSl,
+      ticketNo: downloadSl,
       startTime: `${startTime} ${startAmpm}`,
       endTime: `${endTime} ${endAmpm}`,
       duration,
@@ -1613,7 +1542,7 @@ export default function MasterForm({
 
     const payload: ReportItem = {
       ...editingReport, // preserve other fields of the report being edited
-      id: editingReport ? editingReport.id : `REP-${slNo || "0229"}-${Date.now().toString().slice(-3)}`,
+      id: editingReport ? editingReport.id : `REP-${safeSlNo}-${Date.now().toString().slice(-3)}`,
       updatedAt: Date.now(),
       createdBy: editingReport?.createdBy || (loggedInUser ? {
         username: loggedInUser.username,
@@ -1634,7 +1563,8 @@ export default function MasterForm({
       endDate: "2026-12-31",
       validity: "Quarterly",
       dateOfOperation,
-      ticketNo,
+      slNo: safeSlNo,
+      ticketNo: safeSlNo,
       startTime: `${startTime} ${startAmpm}`,
       endTime: `${endTime} ${endAmpm}`,
       duration,
@@ -1860,14 +1790,12 @@ export default function MasterForm({
         onUpdateReport(payload);
       } else {
         onAddReport(payload);
-        // Save the used slNo to localStorage to keep incrementing nicely next time!
-        const parsedSl = parseInt(safeSlNo, 10);
-        if (!isNaN(parsedSl)) {
-          safeLocalStorageSet("ALW_LAST_SL_NO", String(parsedSl));
-          const key = `ALW_LAST_SL_NO_FOR_${String(emirate || "Ajman").toUpperCase().replace(/\s+/g, "_")}`;
-          safeLocalStorageSet(key, String(parsedSl));
-          // Pre-increment state to make subsequent report creation completely seamless
-          setSlNo(String(parsedSl + 1).padStart(4, "0"));
+        // Persist whatever serial number was used (even a manual custom/reset value) and advance to next!
+        const parsedSl = parseSerialDigits(safeSlNo);
+        if (parsedSl !== null) {
+          recordUsedSerial(parsedSl);
+          hasManualSlEditRef.current = false;
+          setSlNo(formatSerialNumber(parsedSl + 1));
         }
       }
       setCreatedReport(payload);
@@ -2146,7 +2074,10 @@ export default function MasterForm({
                   type="text"
                   required
                   value={slNo}
-                  onChange={(e) => setSlNo(e.target.value)}
+                  onChange={(e) => {
+                    hasManualSlEditRef.current = true;
+                    setSlNo(e.target.value);
+                  }}
                   className="w-16 px-1.5 py-0.5 bg-yellow-50/50 border border-red-300 text-red-600 font-bold font-mono text-center rounded outline-none"
                 />
                 {validationErrors.slNo && (
@@ -4420,12 +4351,12 @@ export default function MasterForm({
               <p className="text-xs text-slate-600 leading-relaxed font-bold">
                 {editingReport ? (
                   language === "bn" 
-                    ? `ট্রিটমেন্ট অপারেশন লগ কার্ড SL No. ${String(slNo || "")} সফলভাবে আপডেট এবং সেভ করা হয়েছে।`
-                    : `Treatment Operation log SL No. ${String(slNo || "")} has been successfully updated and saved into the central registry database.`
+                    ? `ট্রিটমেন্ট অপারেশন লগ কার্ড SL No. ${String(createdReport?.slNo || createdReport?.ticketNo || slNo || "")} সফলভাবে আপডেট এবং সেভ করা হয়েছে।`
+                    : `Treatment Operation log SL No. ${String(createdReport?.slNo || createdReport?.ticketNo || slNo || "")} has been successfully updated and saved into the central registry database.`
                 ) : (
                   language === "bn" 
-                    ? `ট্রিটমেন্ট অপারেশন লগ কার্ড SL No. ${String(slNo || "")} ডিজিটাল ক্লাউড লেজার ডাটাবেসে সফলভাবে সংরক্ষিত হয়েছে।`
-                    : `Treatment Operation log SL No. ${String(slNo || "")} has been successfully compiled and saved into the central registry database.`
+                    ? `ট্রিটমেন্ট অপারেশন লগ কার্ড SL No. ${String(createdReport?.slNo || createdReport?.ticketNo || slNo || "")} ডিজিটাল ক্লাউড লেজার ডাটাবেসে সফলভাবে সংরক্ষিত হয়েছে।`
+                    : `Treatment Operation log SL No. ${String(createdReport?.slNo || createdReport?.ticketNo || slNo || "")} has been successfully compiled and saved into the central registry database.`
                 )}
               </p>
 

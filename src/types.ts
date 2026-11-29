@@ -34,6 +34,7 @@ export interface ReportItem {
   endDate: string;
   validity: string;
   dateOfOperation: string;
+  slNo?: string;
   ticketNo: string;
   startTime: string;
   endTime: string;

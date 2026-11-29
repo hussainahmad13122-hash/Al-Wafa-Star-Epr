@@ -35,6 +35,7 @@ import {
   getCurrentUserPermissions,
 } from "../types";
 import { getStoreValue, saveStoreValue, subscribeStoreValue } from "../localDatabase";
+import { allocateNextSerial } from "../utils/serialManager";
 
 export interface FieldPlanItem {
   id: string;
@@ -635,8 +636,9 @@ export default function Technicians({
         : "";
       const textForReport = `✓ কি কি কাজ সম্পন্ন করা হয়েছে:\n${tasksDoneText}\n\n⚠ কি কি কাজ বাকি রয়েছে:\n${tasksPendingText}${templateNoteText}`;
 
+      const seqSl = allocateNextSerial();
       const newReportLog: ReportItem = {
-        id: `REP-PLAN-${Math.floor(100 + Math.random() * 900)}-AL`,
+        id: `REP-${seqSl}-PLAN-${Date.now().toString().slice(-3)}`,
         facilityName: updatingPlan.facilityName,
         clientId: `ALW-CLI-${Math.floor(2000 + Math.random() * 7000)}`,
         contractNo: "CON-PLAN-2026",
@@ -658,7 +660,8 @@ export default function Technicians({
           .split("T")[0],
         validity: "Monthly Cycle",
         dateOfOperation: new Date().toISOString().split("T")[0],
-        ticketNo: `TKT-DTC-${Math.floor(10000 + Math.random() * 90000)}`,
+        slNo: seqSl,
+        ticketNo: seqSl,
         startTime: "09:30",
         endTime: "11:00",
         duration: "1h 30m",

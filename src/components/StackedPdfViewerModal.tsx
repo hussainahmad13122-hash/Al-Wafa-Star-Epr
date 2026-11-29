@@ -10,6 +10,7 @@ import {
   printHTMLContent,
 } from "./ClientDirectory";
 import { exportSelectedReportsBatch } from "../utils/batchPdfExporter";
+import { extractCleanSerial } from "../utils/serialManager";
 
 interface StackedPdfViewerModalProps {
   title: string;
@@ -28,23 +29,7 @@ const getFacilityDisplayName = (report: any): string => {
 };
 
 const getReportSerial = (report: any, fallbackIndex: number): string => {
-  const candidates = [report?.ticketNo, report?.slNo];
-  for (const raw of candidates) {
-    if (!raw) continue;
-    const stripped = String(raw)
-      .trim()
-      .replace(/^(?:PDF|SL|TKT|REP)-?/gi, "")
-      .replace(/-AL$/i, "")
-      .trim();
-    const digitsOnly = stripped.replace(/\D/g, "");
-    if (digitsOnly) return digitsOnly;
-  }
-  const parts = String(report?.id || "").split("-");
-  if (parts.length > 1 && parts[1]) {
-    const d = parts[1].replace(/\D/g, "");
-    if (d) return d;
-  }
-  return String(fallbackIndex + 1).padStart(4, "0");
+  return extractCleanSerial(report, String(fallbackIndex + 1).padStart(4, "0"));
 };
 
 interface LazyReportCardProps {
@@ -261,9 +246,9 @@ const LazyReportSheetCard: React.FC<LazyReportCardProps> = React.memo(
 
               {/* ================= PAPER HEADER BLOCK ================= */}
               <div className="border border-slate-800 p-3 bg-white relative z-10">
-                <div className="flex flex-col md:flex-row justify-between items-center gap-3 pb-2 border-b border-slate-300 text-center md:text-left">
+                <div className="flex flex-col min-[460px]:flex-row justify-between items-center gap-2 sm:gap-3 pb-2 border-b border-slate-300 text-center min-[460px]:text-left">
                   {/* Left Header info */}
-                  <div className="space-y-1.5 w-full md:w-auto text-left">
+                  <div className="space-y-1.5 w-full min-[460px]:w-auto shrink-0 text-left">
                     <div className="flex items-center gap-1.5 font-semibold text-xs">
                       <span className="text-slate-500 font-mono">SL. No</span>
                       <span className="min-w-[68px] px-2 py-0.5 bg-yellow-50/60 border border-red-300 text-red-600 font-bold font-mono text-center rounded">
@@ -292,7 +277,7 @@ const LazyReportSheetCard: React.FC<LazyReportCardProps> = React.memo(
                   </div>
 
                   {/* Central Star & Trademark block */}
-                  <div className="flex flex-col items-center">
+                  <div className="flex-1 flex flex-col items-center justify-center min-w-0">
                     <div className="flex items-center gap-2.5 py-0.5">
                       <span className="text-3xl text-[#ED1C24] block leading-none shrink-0">
                         ★
@@ -319,7 +304,7 @@ const LazyReportSheetCard: React.FC<LazyReportCardProps> = React.memo(
                   </div>
 
                   {/* Right spacer */}
-                  <div className="hidden md:block w-32" />
+                  <div className="hidden sm:block sm:w-20 md:w-32 shrink-0" />
                 </div>
 
                 {/* TREATMENT REPORT title line */}
