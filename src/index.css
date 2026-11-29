@@ -281,11 +281,11 @@ body.pdf-download-active #mobile-hamburger-nav {
     min-width: 0 !important;
   }
 
-  /* Compact 2-page A4 & Letter layout rules strictly for #printable-service-report */
+  /* Balanced 2-page A4 & Letter layout rules strictly for #printable-service-report */
   #printable-service-report {
-    padding: 2.5mm 3.5mm !important;
-    font-size: 8.5px !important;
-    line-height: 1.18 !important;
+    padding: 4.5mm 5.5mm !important;
+    font-size: 9.5px !important;
+    line-height: 1.3 !important;
     -webkit-text-size-adjust: 100% !important;
     text-size-adjust: 100% !important;
     page-break-after: avoid !important;
@@ -300,37 +300,37 @@ body.pdf-download-active #mobile-hamburger-nav {
   #printable-service-report .text-\[11px\],
   #printable-service-report .text-\[10\.5px\],
   #printable-service-report .text-\[10px\] {
-    font-size: 8.5px !important;
-    line-height: 1.18 !important;
+    font-size: 9.5px !important;
+    line-height: 1.3 !important;
   }
 
   #printable-service-report .text-\[9\.5px\],
   #printable-service-report .text-\[9px\] {
-    font-size: 8px !important;
-    line-height: 1.16 !important;
+    font-size: 8.5px !important;
+    line-height: 1.25 !important;
   }
 
   #printable-service-report .text-\[8\.5px\],
   #printable-service-report .text-\[8px\] {
-    font-size: 7.5px !important;
-    line-height: 1.15 !important;
+    font-size: 8px !important;
+    line-height: 1.2 !important;
   }
 
   #printable-service-report .text-\[12px\],
   #printable-service-report .text-\[13px\] {
-    font-size: 10px !important;
-    line-height: 1.15 !important;
+    font-size: 11px !important;
+    line-height: 1.25 !important;
   }
 
   #printable-service-report .text-sm {
-    font-size: 9.5px !important;
-    line-height: 1.18 !important;
+    font-size: 10.5px !important;
+    line-height: 1.25 !important;
   }
 
   #printable-service-report input {
-    padding: 1px 4px !important;
-    font-size: 8.5px !important;
-    line-height: 1.15 !important;
+    padding: 2px 5px !important;
+    font-size: 9.5px !important;
+    line-height: 1.2 !important;
     height: auto !important;
     min-height: 0 !important;
   }
@@ -340,9 +340,9 @@ body.pdf-download-active #mobile-hamburger-nav {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
     margin-top: 0 !important;
-    margin-bottom: 2.5px !important;
+    margin-bottom: 7px !important;
     margin-block-start: 0 !important;
-    margin-block-end: 2.5px !important;
+    margin-block-end: 7px !important;
   }
 
   #printable-service-report > div:not(.pointer-events-none):last-child {
@@ -351,8 +351,8 @@ body.pdf-download-active #mobile-hamburger-nav {
   }
 
   #printable-service-report .print-page-break-before {
-    break-before: page !important;
-    page-break-before: always !important;
+    break-before: auto !important;
+    page-break-before: auto !important;
     margin-top: 0 !important;
   }
 
@@ -360,25 +360,25 @@ body.pdf-download-active #mobile-hamburger-nav {
   #printable-service-report .p-3,
   #printable-service-report .p-3\.5,
   #printable-service-report .p-2\.5 {
-    padding: 2.5px 5px !important;
+    padding: 6px 9px !important;
   }
 
   #printable-service-report .p-2 {
-    padding: 2px 4px !important;
+    padding: 4px 6px !important;
   }
 
   #printable-service-report .p-1 {
-    padding: 1.5px 3px !important;
+    padding: 2px 4px !important;
   }
 
   #printable-service-report .py-1 {
-    padding-top: 1.5px !important;
-    padding-bottom: 1.5px !important;
+    padding-top: 2.5px !important;
+    padding-bottom: 2.5px !important;
   }
 
   #printable-service-report .py-0\.5 {
-    padding-top: 1px !important;
-    padding-bottom: 1px !important;
+    padding-top: 1.5px !important;
+    padding-bottom: 1.5px !important;
   }
 
   #printable-service-report .space-y-6 > :not(:last-child),
@@ -387,84 +387,84 @@ body.pdf-download-active #mobile-hamburger-nav {
   #printable-service-report .space-y-1\.5 > :not(:last-child),
   #printable-service-report .space-y-1 > :not(:last-child) {
     margin-top: 0 !important;
-    margin-bottom: 1.5px !important;
+    margin-bottom: 4px !important;
     margin-block-start: 0 !important;
-    margin-block-end: 1.5px !important;
+    margin-block-end: 4px !important;
   }
 
   #printable-service-report th,
   #printable-service-report td {
-    padding: 2px 4px !important;
-    font-size: 8px !important;
-    line-height: 1.18 !important;
+    padding: 4px 6px !important;
+    font-size: 9px !important;
+    line-height: 1.25 !important;
   }
 
   #printable-service-report .w-5.h-5,
   #printable-service-report .w-4.h-4,
   #printable-service-report .w-3\.5.h-3\.5 {
-    width: 11px !important;
-    height: 11px !important;
+    width: 13px !important;
+    height: 13px !important;
   }
 
   #printable-service-report .h-20 {
-    height: 28px !important;
+    height: 46px !important;
   }
 
   #printable-service-report .max-h-16 {
-    max-height: 24px !important;
+    max-height: 40px !important;
   }
 
   #printable-service-report .text-3xl {
-    font-size: 18px !important;
+    font-size: 20px !important;
     line-height: 1 !important;
   }
 
   #printable-service-report .pt-4,
   #printable-service-report .pt-3 {
-    padding-top: 2.5px !important;
+    padding-top: 6px !important;
   }
 
   #printable-service-report .pb-2,
   #printable-service-report .pb-1 {
-    padding-bottom: 1.5px !important;
+    padding-bottom: 3px !important;
   }
 
   #printable-service-report .mb-3,
   #printable-service-report .mb-2,
   #printable-service-report .mb-1\.5 {
-    margin-bottom: 2px !important;
+    margin-bottom: 4px !important;
   }
 
   #printable-service-report .mt-2,
   #printable-service-report .mt-1\.5,
   #printable-service-report .mt-1 {
-    margin-top: 1.5px !important;
+    margin-top: 3px !important;
   }
 
   #printable-service-report .gap-2,
   #printable-service-report .gap-3,
   #printable-service-report .gap-4 {
-    gap: 4px !important;
+    gap: 6px !important;
   }
 
   #printable-service-report .gap-x-3 {
-    column-gap: 6px !important;
+    column-gap: 8px !important;
   }
 
   #printable-service-report .min-w-\[120px\] {
-    min-width: 82px !important;
+    min-width: 92px !important;
   }
 
   #printable-service-report .min-w-\[100px\] {
-    min-width: 68px !important;
+    min-width: 76px !important;
   }
 
   #printable-service-report .min-w-\[130px\] {
-    min-width: 90px !important;
+    min-width: 98px !important;
   }
 
   #printable-service-report .min-h-\[22px\] {
-    min-height: 15px !important;
+    min-height: 18px !important;
   }
 
   #printable-service-report .w-full.md\:flex-1 {
@@ -478,12 +478,12 @@ body.pdf-download-active #mobile-hamburger-nav {
   }
 
   #printable-service-report .rounded-xl {
-    border-radius: 5px !important;
+    border-radius: 6px !important;
   }
 
   #printable-service-report .leading-relaxed {
-    line-height: 1.18 !important;
-    font-size: 8.5px !important;
+    line-height: 1.3 !important;
+    font-size: 9.5px !important;
   }
 
   #printable-service-report > .pointer-events-none {
@@ -558,7 +558,7 @@ body.pdf-download-active #mobile-hamburger-nav {
 
   @page {
     size: A4 portrait;
-    margin: 3.5mm !important; /* Uniform balanced margins across all four sides */
+    margin: 6mm 7mm !important; /* Uniform balanced margins across all four sides */
   }
 
   /* Reset outer application containers so they flow naturally across pages with zero viewport locks */

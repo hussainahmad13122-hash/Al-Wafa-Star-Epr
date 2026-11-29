@@ -983,8 +983,10 @@ export function subscribeCollection<T>(
   }
   subscribers[collName].add(onUpdate);
 
-  // Immediately serve cache
-  getLocalDocuments<T>(collName).then(onUpdate);
+  // Immediately serve cache only if this collection has actually been cached locally
+  if (typeof window !== "undefined" && localStorage.getItem(STORAGE_PREFIX + collName) !== null) {
+    getLocalDocuments<T>(collName).then(onUpdate);
+  }
 
   ensureFirebaseInitialized().then(() => {
     if (dbInstance && !firestoreSubscriptions[collName]) {
@@ -1005,6 +1007,10 @@ export function subscribeCollection<T>(
             try {
               if (localRaw) locals = JSON.parse(localRaw);
             } catch (e) {}
+
+            if (snapshot.empty && snapshot.metadata.fromCache && locals.length > 0) {
+              return;
+            }
 
             const list: any[] = [];
             snapshot.forEach((doc) => {

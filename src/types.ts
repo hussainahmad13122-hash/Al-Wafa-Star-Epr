@@ -587,6 +587,7 @@ export interface LocationRegistryItem {
 
 export interface SupervisorRegistryItem {
   id: string;
+  badgeId?: string;
   name: string;
   role: string;
   phone: string;
@@ -595,6 +596,7 @@ export interface SupervisorRegistryItem {
   emirate: string;
   avatarUrl?: string;
   avatarEmoji?: string;
+  updatedAt?: number;
 }
 
 export const EMIRATE_MAPPING_FACILITIES: Record<string, string[]> = {

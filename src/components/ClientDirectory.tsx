@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import StackedPdfViewerModal from "./StackedPdfViewerModal";
 import {
   Search,
   MapPin,
@@ -68,7 +69,7 @@ interface ClientDirectoryProps {
 }
 
 export const generateReportHTML = (report: any, language: string) => {
-  const slNo = String(report.id || "").split("-")[1] || "0230";
+  const slNo = String(report.ticketNo || String(report.id || "").split("-")[1] || "0230");
 
   const serviceCategories = [
     "Basic",
@@ -106,31 +107,474 @@ export const generateReportHTML = (report: any, language: string) => {
     String(report.billing?.amount).trim() === "No";
 
   let facilityNameStr = "Service Report";
-  if (report.facilityName) {
-    if (typeof report.facilityName === "object") {
+  const fRaw = report.facilityName ?? report.clientName;
+  if (fRaw) {
+    if (typeof fRaw === "object") {
       facilityNameStr =
-        report.facilityName.name ||
-        report.facilityName.facilityName ||
-        report.facilityName.label ||
-        "Service Report";
+        fRaw.name || fRaw.facilityName || fRaw.label || "Service Report";
     } else {
-      facilityNameStr = report.facilityName;
+      facilityNameStr = String(fRaw);
     }
   }
+
+  const escapeHtml = (val: any) =>
+    String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const safeFacility = escapeHtml(facilityNameStr);
+  const safeSl = escapeHtml(slNo);
+  const safeDate = escapeHtml(report.dateOfOperation || report.date || "");
+  const safeContract = escapeHtml(report.contractNo || "CON-PRE-2026");
+  const safeAddress = escapeHtml(report.address || report.emirate || "DUBAI");
+  const safeMobile = escapeHtml(report.mobile || "+971 50 0000000");
+  const safeEmail = escapeHtml(report.email || "pestcontrol@alwafagroupuae.com");
+  const safeStart = escapeHtml(report.startTime || "2:45 PM");
+  const safeEnd = escapeHtml(report.endTime || "3:20 PM");
+  const safeSanitation = (report.sanitation || "Good").toLowerCase();
+  const safeProofing = (report.proofing || "Good").toLowerCase();
+  const safeSanRemarks = escapeHtml(
+    report.sanitationRemarks ||
+      (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks."),
+  );
+  const safeProRemarks = escapeHtml(
+    report.proofingRemarks ||
+      (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks."),
+  );
+
+  const areaItems = Array.isArray(report.areas)
+    ? report.areas
+        .flatMap((a: any) => String(a || "").split(/\r?\n/))
+        .map((s: string) => s.trim())
+        .filter(Boolean)
+    : typeof report.areas === "string" && report.areas.trim()
+      ? report.areas
+          .split(/\r?\n/)
+          .map((s: string) => s.trim())
+          .filter(Boolean)
+      : [];
 
   const htmlContent = `<!DOCTYPE html>
 <html lang="${language}">
 <head>
     <meta charset="UTF-8">
-    <title>${facilityNameStr}</title>
+    <title>${safeFacility}</title>
     <style>
         * { box-sizing: border-box; }
         html, body {
+            margin: 0;
+            padding: 12px;
+            background-color: #FFFDF3;
+            font-family: Arial, Helvetica, sans-serif;
+            color: #0f172a;
             -webkit-text-size-adjust: 100%;
             text-size-adjust: 100%;
         }
+
+        .dash-print-sheet {
+            max-width: 210mm;
+            margin: 0 auto 14px auto;
+            padding: 18px;
+            background-color: #FFFDF3;
+            border: 2px solid #0f172a;
+            border-radius: 12px;
+            position: relative;
+            -webkit-box-decoration-break: clone;
+            box-decoration-break: clone;
+        }
+        .dash-print-sheet:last-of-type {
+            margin-bottom: 0;
+        }
+
+        .dash-watermark {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 130mm;
+            height: 130mm;
+            opacity: 0.045;
+            z-index: 0;
+            pointer-events: none;
+        }
+        .dash-watermark svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .dash-section {
+            position: relative;
+            z-index: 10;
+            margin-bottom: 8px;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+        .dash-section:last-child {
+            margin-bottom: 0;
+        }
+
+        .dash-card {
+            border: 1px solid #1e293b;
+            background-color: #ffffff;
+        }
+
+        .dash-header-card {
+            border: 1px solid #1e293b;
+            background-color: #ffffff;
+            padding: 8px 10px;
+        }
+        .dash-header-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid #cbd5e1;
+        }
+        .dash-meta-col {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 145px;
+        }
+        .dash-meta-row {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 9.5px;
+        }
+        .dash-meta-lbl {
+            color: #64748b;
+            font-weight: 700;
+            width: 48px;
+            flex-shrink: 0;
+        }
+        .dash-sl-pill {
+            padding: 1.5px 8px;
+            background-color: #fefce8;
+            border: 1px solid #fca5a5;
+            color: #dc2626;
+            font-weight: 900;
+            font-family: "Courier New", monospace;
+            border-radius: 4px;
+            min-width: 58px;
+            text-align: center;
+        }
+        .dash-meta-box {
+            padding: 1.5px 6px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            background-color: #ffffff;
+            color: #0f172a;
+            font-weight: 700;
+            font-family: "Courier New", monospace;
+            font-size: 9.5px;
+            min-width: 96px;
+            text-align: center;
+        }
+        .dash-brand-col {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            text-align: left;
+        }
+        .dash-brand-ar {
+            font-family: Georgia, serif;
+            font-size: 12px;
+            font-weight: 800;
+            color: #020617;
+            line-height: 1.15;
+        }
+        .dash-brand-en-row {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            margin-top: 1px;
+        }
+        .dash-brand-main {
+            font-family: "Courier New", monospace;
+            font-size: 11px;
+            font-weight: 900;
+            color: #ED1C24;
+            letter-spacing: -0.3px;
+        }
+        .dash-brand-sub {
+            font-size: 9.5px;
+            font-weight: 800;
+            color: #ED1C24;
+        }
+        .dash-division-pill {
+            display: inline-block;
+            margin-top: 3px;
+            padding: 2px 10px;
+            background-color: #0f172a;
+            color: #facc15;
+            border: 1px solid #334155;
+            border-radius: 999px;
+            font-family: "Courier New", monospace;
+            font-size: 7.5px;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            line-height: 1.1;
+        }
+        .dash-title-banner {
+            background-color: #0f172a;
+            color: #ffffff;
+            text-align: center;
+            font-family: Georgia, serif;
+            font-weight: 900;
+            letter-spacing: 1.2px;
+            font-size: 11px;
+            padding: 3.5px 0;
+            margin-top: 6px;
+        }
+
+        .dash-two-col-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        .dash-two-col-table td {
+            vertical-align: top;
+            padding: 7px 9px;
+            border: none;
+        }
+        .dash-two-col-table td + td {
+            border-left: 1px solid #1e293b;
+        }
+
+        .dash-kv-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 4px;
+            font-size: 9.5px;
+            margin-bottom: 4px;
+            line-height: 1.3;
+        }
+        .dash-kv-row:last-child {
+            margin-bottom: 0;
+        }
+        .dash-kv-lbl {
+            font-weight: 800;
+            color: #64748b;
+            text-transform: uppercase;
+            min-width: 102px;
+            flex-shrink: 0;
+            font-size: 8.8px;
+        }
+        .dash-kv-val {
+            font-weight: 900;
+            color: #0f172a;
+            word-break: break-word;
+        }
+
+        .dash-box-heading {
+            font-size: 9.5px;
+            font-weight: 900;
+            color: #0f172a;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            border-bottom: 1px dashed #cbd5e1;
+            padding-bottom: 3px;
+            margin-bottom: 6px;
+        }
+
+        .dash-chk-row {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 9px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .dash-chk-box {
+            width: 13px;
+            height: 13px;
+            border: 1px solid #cbd5e1;
+            border-radius: 2px;
+            background-color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            font-weight: 900;
+            line-height: 1;
+            flex-shrink: 0;
+        }
+        .dash-chk-box.on-em {
+            border-color: #1e293b;
+            background-color: #ecfdf5;
+            color: #022c22;
+        }
+        .dash-chk-box.on-in {
+            border-color: #1e293b;
+            background-color: #eef2ff;
+            color: #312e81;
+        }
+        .dash-chk-box.on-rs {
+            border-color: #1e293b;
+            background-color: #fff1f2;
+            color: #881337;
+        }
+
+        .dash-areas-inner {
+            margin-top: 4px;
+            padding: 7px 9px;
+            background-color: #FFFDF9;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 9px;
+            font-weight: 700;
+            color: #1e293b;
+            line-height: 1.35;
+        }
+
+        .dash-safe-pill {
+            margin-top: 6px;
+            padding: 3px 6px;
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            font-size: 8px;
+            font-weight: 700;
+            color: #64748b;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .dash-matrix-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 9.5px;
+        }
+        .dash-matrix-table thead th {
+            background-color: #0f172a;
+            color: #ffffff;
+            text-transform: uppercase;
+            font-size: 7.5px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            padding: 5px 6px;
+            border: 1px solid #1e293b;
+        }
+        .dash-matrix-table tbody td {
+            padding: 4.5px 6px;
+            border: 1px solid #e2e8f0;
+            background-color: #ffffff;
+            color: #0f172a;
+            vertical-align: middle;
+        }
+
+        .dash-rounded-card {
+            background-color: #f8fafc;
+            border: 1px solid #1e293b;
+            border-radius: 8px;
+            padding: 8px 10px;
+        }
+        .dash-indigo-title {
+            font-size: 9px;
+            font-weight: 800;
+            color: #4338ca;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            font-family: "Courier New", monospace;
+            padding-bottom: 4px;
+            margin-bottom: 6px;
+            border-bottom: 1px dashed #cbd5e1;
+        }
+
+        .dash-cond-row {
+            padding: 6px 9px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            background-color: #FFFDF9;
+        }
+        .dash-cond-row + .dash-cond-row {
+            border-top: 1px solid #1e293b;
+        }
+        .dash-radio-circle {
+            width: 11px;
+            height: 11px;
+            border-radius: 999px;
+            border: 1px solid #94a3b8;
+            background-color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .dash-radio-dot-em {
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            background-color: #059669;
+        }
+        .dash-radio-dot-in {
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            background-color: #4f46e5;
+        }
+        .dash-remarks-pill {
+            flex: 1;
+            min-width: 0;
+            background-color: #FFFDF3;
+            border: 1px solid #cbd5e1;
+            color: #0f172a;
+            font-weight: 700;
+            border-radius: 4px;
+            padding: 3px 7px;
+            font-size: 9px;
+            min-height: 20px;
+            display: flex;
+            align-items: center;
+        }
+
+        .dash-sig-section {
+            padding-top: 8px;
+            border-top: 1px solid #94a3b8;
+        }
+        .dash-sig-box {
+            height: 54px;
+            border: 1px dashed #cbd5e1;
+            border-radius: 6px;
+            background-color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 4px;
+        }
+        .dash-sig-box img {
+            max-height: 46px;
+            max-width: 100%;
+            object-fit: contain;
+        }
+
+        .dash-footer {
+            border-top: 1px solid #cbd5e1;
+            padding-top: 6px;
+            text-align: center;
+            font-size: 8px;
+            font-family: Georgia, serif;
+            font-weight: 700;
+            color: #64748b;
+            line-height: 1.35;
+        }
+
         @media print {
-            @page { size: A4 portrait; margin: 0 !important; }
+            @page {
+                size: A4 portrait;
+                margin: 7mm 8mm;
+            }
             * {
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
@@ -139,895 +583,501 @@ export const generateReportHTML = (report: any, language: string) => {
             html, body {
                 margin: 0 !important;
                 padding: 0 !important;
-                background: #ffffff !important;
-                -webkit-text-size-adjust: 100% !important;
-                text-size-adjust: 100% !important;
-            }
-            .page-sheet {
-                width: 100% !important;
-                max-width: 100% !important;
-                margin: 0 !important;
-                padding: 3mm !important;
-                box-sizing: border-box !important;
-                background: #ffffff !important;
-            }
-            .page-sheet.page-1-sheet {
-                page-break-after: always !important;
-                break-after: page !important;
-            }
-            .page-sheet.page-2-sheet,
-            .page-sheet:last-of-type {
-                page-break-after: avoid !important;
-                break-after: avoid !important;
-            }
-            .report-wrapper {
-                margin: 0 !important;
-                padding: 3mm 4mm !important;
-                width: 100% !important;
-                max-width: 100% !important;
-                min-height: 256mm !important;
-                display: flex !important;
-                flex-direction: column !important;
-                justify-content: space-between !important;
-                gap: 4px !important;
-                box-shadow: none !important;
-                border: 2px solid #000000 !important;
-                outline: 1px double #000000 !important;
-                border-radius: 0 !important;
                 background-color: #FFFDF3 !important;
-                box-sizing: border-box !important;
-                page-break-inside: auto !important;
-                break-inside: auto !important;
-                position: relative !important;
-                font-size: 8.5px !important;
-                line-height: 1.25 !important;
+            }
+            .dash-print-sheet {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 4.5mm 5.5mm !important;
+                background-color: #FFFDF3 !important;
+                border: 2px solid #0f172a !important;
+                border-radius: 12px !important;
                 -webkit-box-decoration-break: clone !important;
                 box-decoration-break: clone !important;
             }
-            .report-wrapper > .header-box,
-            .report-wrapper > .section-box,
-            .report-wrapper > .client-details-box,
-            .report-wrapper > .sanitation-proofing-row,
-            .report-wrapper > .letterhead-footer {
-                margin-top: 0 !important;
-                margin-bottom: 0 !important;
-            }
-            .header-box, .section-box, .sanitation-proofing-row, .sig-container, .letterhead-footer {
-                page-break-inside: avoid !important;
+            .dash-section {
+                margin-bottom: 6px !important;
                 break-inside: avoid !important;
+                page-break-inside: avoid !important;
             }
-        }
-        .page-sheet {
-            width: 100%;
-            margin: 0 auto 14px auto;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        .page-sheet:last-of-type {
-            margin-bottom: 0;
-        }
-        .report-wrapper {
-            font-family: Arial, Helvetica, sans-serif;
-            color: #0f172a;
-            background-color: #FFFDF3;
-            line-height: 1.28;
-            max-width: 210mm;
-            margin: 0 auto;
-            border: 3px double #000000;
-            border-radius: 12px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.15);
-            padding: 14px; 
-            position: relative;
-            -webkit-box-decoration-break: clone;
-            box-decoration-break: clone;
-        }
-        /* Absolute Watermark */
-        .watermark-absolute {
-           position: absolute;
-           top: 50%;
-           left: 50%;
-           transform: translate(-50%, -50%);
-           width: 140mm;
-           height: 140mm;
-           opacity: 0.05;
-           z-index: 0;
-           pointer-events: none;
-        }
-        .watermark-absolute svg { width: 100%; height: 100%; object-fit: contain; }
-        
-        .header-box { 
-            border: 1px solid #000000; 
-            padding: 6px 8px; 
-            margin-bottom: 6px; 
-            background-color: #ffffff; 
-            position: relative; 
-            z-index: 10; 
-            border-radius: 6px;
-        }
-        
-        .header-grid { 
-            display: grid; 
-            grid-template-columns: 3fr 4fr 3fr; 
-            gap: 8px; 
-            align-items: center;
-        }
-        
-        .meta-field {
-            font-size: 9.5px;
-            font-weight: bold;
-            color: #000000;
-            display: flex;
-            align-items: center;
-            margin-bottom: 3px;
-        }
-        
-        .meta-field:last-child {
-            margin-bottom: 0;
-        }
-        
-        .meta-label {
-            width: 58px;
-            flex-shrink: 0;
-            font-size: 9.5px;
-            text-transform: uppercase;
-        }
-        
-        .meta-value-container {
-            flex-grow: 1;
-            border: 1px solid #000000;
-            background-color: #ffffff;
-            border-radius: 4px;
-            padding: 1.5px 6px;
-            font-family: monospace;
-            font-size: 10.5px;
-            font-weight: bold;
-            text-align: center;
-            min-height: 18px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        
-        .meta-value-container.sl-no {
-            color: #ED1C24;
-            font-weight: 900;
-            font-size: 10.5px;
-            border: 1.5px solid #ED1C24;
-        }
-        
-        .title-banner {
-            background-color: #0f172a;
-            color: #ffffff;
-            text-align: center;
-            font-size: 11px;
-            font-weight: 900;
-            padding: 3px 0;
-            margin-top: 5px;
-            letter-spacing: 1.5px;
-            text-transform: uppercase;
-            border-radius: 4px;
-        }
-        
-        .section-box { 
-            border: 1px solid #000000; 
-            padding: 6px 8px; 
-            border-radius: 6px; 
-            margin-bottom: 6px; 
-            background-color: #ffffff; 
-            position: relative; 
-            z-index: 10; 
-        }
-        
-        .section-header { 
-            font-size: 9.5px; 
-            font-weight: 900; 
-            color: #0f172a; 
-            text-transform: uppercase; 
-            border-bottom: 1.5px dashed #cbd5e1; 
-            padding-bottom: 2px; 
-            margin-bottom: 4px; 
-        }
-        
-        .checkbox-grid { 
-            display: grid; 
-            gap: 6px; 
-            font-size: 9.5px; 
-        }
-        
-        .checkbox-item { 
-            display: flex; 
-            align-items: center; 
-        }
-        
-        .checkbox-box {
-            width: 13px;
-            height: 13px;
-            border: 1.2px solid #10b981;
-            border-radius: 3px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 9px;
-            font-weight: bold;
-            color: #10b981;
-            background-color: #f0fdf4;
-            margin-right: 6px;
-            flex-shrink: 0;
-            line-height: 1;
-        }
-        
-        .checkbox-box.unchecked {
-            border: 1.2px solid #cbd5e1;
-            background-color: #ffffff;
-            color: transparent;
-        }
-        
-        /* Circular radio style */
-        .circular-radio {
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
-            border: 1.5px solid #cbd5e1;
-            display: inline-block;
-            margin-right: 5px;
-            flex-shrink: 0;
-        }
-        
-        .circular-radio.active {
-            border: 1.5px solid #10b981;
-            background-color: #10b981;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-        }
-        
-        .circular-radio.active::after {
-            content: "✔";
-            color: #ffffff;
-            font-size: 7px;
-            font-weight: bold;
-        }
-        
-        .grid-three { 
-            display: grid; 
-            grid-template-columns: repeat(3, 1fr); 
-            gap: 12px; 
-            margin-bottom: 12px; 
-        }
-        
-        table { 
-            width: 100%; 
-            border-collapse: collapse; 
-            font-size: 8px; 
-            line-height: 1.2;
-            position: relative; 
-            z-index: 10; 
-            background: #ffffff;
-        }
-        
-        th, td { 
-            border: 1px solid #000000; 
-            padding: 2px 4px; 
-            text-align: left; 
-        }
-        
-        th { 
-            background-color: #0f172a; 
-            color: #ffffff;
-            font-weight: bold; 
-            text-transform: uppercase;
-            font-size: 7.5px;
-        }
-        
-        .text-area-box { 
-            font-size: 8.5px; 
-            color: #000000; 
-            min-height: 22px; 
-            padding: 4px 6px; 
-            font-family: Arial, Helvetica, sans-serif; 
-            line-height: 1.25;
-            border: 1.5px dashed #000000;
-            border-radius: 4px;
-            background-color: #f8fafc;
-            margin-top: 2px;
-        }
-        
-        .table-check-box {
-            width: 11px;
-            height: 11px;
-            border: 1.2px solid #475569;
-            border-radius: 3px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0 auto;
-            font-size: 8px;
-            font-weight: bold;
-            color: #1e3b8a;
-            background: #ffffff;
-            line-height: 1;
-        }
-        
-        .table-check-box.checked {
-            border-color: #1e3a8a;
-            background-color: #eff6ff;
-            color: #1e3a8a;
-        }
-        
-        .signature-grid { 
-            display: grid; 
-            grid-template-columns: 1fr 1fr; 
-            gap: 10px; 
-            margin-top: 3px; 
-            position: relative; 
-            z-index: 10; 
-        }
-        
-        .sig-container { 
-            text-align: center; 
-            border: 1.5px dotted #000000; 
-            border-radius: 6px; 
-            padding: 4px; 
-            background: #ffffff; 
-        }
-        
-        .sig-img { 
-            max-height: 30px; 
-            max-width: 100%; 
-            object-fit: contain; 
-            display: block; 
-            margin: 1px auto; 
-        }
-        
-        .sig-placeholder { 
-            height: 30px; 
-            line-height: 30px; 
-            font-size: 8px; 
-            color: #94a3b8; 
-            border: 1px dashed #cbd5e1; 
-            border-radius: 4px; 
-            margin: 1px auto; 
-            text-transform: uppercase; 
-            font-weight: bold;
-        }
-        
-        .letterhead-footer { 
-            border-top: 1.5px solid #000000; 
-            padding-top: 3px; 
-            margin-top: 4px; 
-            text-align: center; 
-            font-size: 6.5px; 
-            font-weight: bold; 
-            color: #334155; 
-            line-height: 1.2; 
-            position: relative; 
-            z-index: 10; 
+            .dash-matrix-table thead {
+                display: table-header-group !important;
+            }
+            .dash-matrix-table tr {
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+            }
         }
     </style>
 </head>
 <body>
-    <div class="page-sheet page-1-sheet">
-    <div class="report-wrapper page-1-wrapper">
-        <!-- Background Watermark Star -->
-        <div class="watermark-absolute">
+    <div class="dash-print-sheet">
+        <!-- Subtle Star Watermark -->
+        <div class="dash-watermark">
             <svg viewBox="0 0 100 100"><polygon points="50,5 64,36 98,36 71,57 81,91 50,70 19,91 29,57 2,36 36,36" fill="#ED1C24" /></svg>
         </div>
 
-        <!-- HEADER BLOCK -->
-        <div class="header-box">
-            <div class="header-grid">
-                <!-- LEFT COL: SL, DATE, CONTRACT -->
-                <div style="display: flex; flex-direction: column; gap: 3px;">
-                    <div class="meta-field">
-                        <span class="meta-label">SL. No</span>
-                        <div class="meta-value-container sl-no">${slNo}</div>
+        <!-- 1. PAPER HEADER BLOCK -->
+        <div class="dash-section dash-header-card">
+            <div class="dash-header-top">
+                <div class="dash-meta-col">
+                    <div class="dash-meta-row">
+                        <span class="dash-meta-lbl" style="font-family: 'Courier New', monospace;">SL. No</span>
+                        <span class="dash-sl-pill">${safeSl}</span>
                     </div>
-                    <div class="meta-field">
-                        <span class="meta-label">Date:</span>
-                        <div class="meta-value-container">${report.dateOfOperation}</div>
+                    <div class="dash-meta-row">
+                        <span class="dash-meta-lbl">Date:</span>
+                        <span class="dash-meta-box">${safeDate || "—"}</span>
                     </div>
-                    <div class="meta-field">
-                        <span class="meta-label">Contract:</span>
-                        <div class="meta-value-container">${report.contractNo || "CON-PRE-2026"}</div>
+                    <div class="dash-meta-row">
+                        <span class="dash-meta-lbl">Contract:</span>
+                        <span class="dash-meta-box">${safeContract}</span>
                     </div>
                 </div>
-                
-                <!-- CENTER COL: IDENTITY BLOCK (Perfect Alignment) -->
-                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-family: Arial, sans-serif; gap: 2px;">
-                    <div style="font-size: 12.5px; font-weight: bold; color: #000000; font-family: Arial, sans-serif; margin-bottom: 1px; text-align: center;">نجمة الوفاء</div>
-                    <div style="display: flex; align-items: center; justify-content: center; gap: 6px;">
-                        <svg viewBox="0 0 100 100" style="width: 20px; height: 20px; flex-shrink: 0; display: block;">
-                            <polygon points="50,5 64,36 98,36 71,57 81,91 50,70 19,91 29,57 2,36 36,36" fill="#ED1C24" />
-                        </svg>
-                        <div style="font-size: 13px; font-weight: 900; color: #ED1C24; letter-spacing: 0.2px; text-transform: uppercase; white-space: nowrap;">
-                            AL WAFA STAR <span style="font-size: 11px; font-weight: bold; text-transform: none; margin-left: 2px;">Pest Control Services</span>
+
+                <div class="dash-brand-col">
+                    <svg viewBox="0 0 100 100" style="width: 24px; height: 24px; flex-shrink: 0;">
+                        <polygon points="50,5 64,36 98,36 71,57 81,91 50,70 19,91 29,57 2,36 36,36" fill="#ED1C24" />
+                    </svg>
+                    <div>
+                        <div class="dash-brand-ar">نجمة الوفاء</div>
+                        <div class="dash-brand-en-row">
+                            <span class="dash-brand-main">AL WAFA STAR</span>
+                            <span class="dash-brand-sub">Pest Control Services</span>
+                        </div>
+                        <div>
+                            <span class="dash-division-pill">Pest Control Division</span>
                         </div>
                     </div>
-                    <div style="display: inline-block; background-color: #000000; color: #FFD700; font-size: 7px; font-weight: 950; padding: 2px 10px; border-radius: 40px; text-transform: uppercase; letter-spacing: 1px; margin-top: 3px; border: 1px solid #FFD700; line-height: 1;">
-                        PEST CONTROL DIVISION
-                    </div>
                 </div>
-                
-                <!-- RIGHT COL: BLANK TO ENSURE BALANCED LOGO POSITION -->
-                <div></div>
+
+                <div style="width: 110px; flex-shrink: 0;"></div>
             </div>
-            
-            <div class="title-banner">TREATMENT REPORT</div>
+
+            <div class="dash-title-banner">TREATMENT REPORT</div>
         </div>
 
-        <!-- CLIENT & DETAILS BLOCK: 2 Column table layout to prevent Flex wrap issues on older engines -->
-        <div class="client-details-box" style="border: 1px solid #000000; background-color: #ffffff; padding: 5px 8px; margin-bottom: 5px; border-radius: 6px; position: relative; z-index: 10;">
-                            <table style="width: 100%; border: none; margin: 0; padding: 0; background: transparent;">
-                                <tr style="border: none;">
-                                    <td style="width: 50%; border: none; padding: 2px 0; background: transparent; vertical-align: middle;">
-                                        <div style="font-size: 8.5px; font-family: Arial, sans-serif; display: flex; align-items: center;"><strong style="color: #1e3a8a; width: 105px; flex-shrink: 0; text-transform: uppercase; letter-spacing: 0.2px;">CLIENT NAME:</strong><span style="color: #000000; font-weight: bold; text-transform: uppercase; font-size: 9px;">${facilityNameStr}</span></div>
-                                    </td>
-                                    <td style="width: 50%; border: none; padding: 2px 0; background: transparent; vertical-align: middle;">
-                                        <div style="font-size: 8.5px; font-family: Arial, sans-serif; display: flex; align-items: center;"><strong style="color: #1e3a8a; width: 78px; flex-shrink: 0; text-transform: uppercase; letter-spacing: 0.2px;">ADDRESS:</strong><span style="color: #000000; font-weight: bold; text-transform: uppercase; font-size: 9px;">${report.address || report.emirate || "DUBAI"}</span></div>
-                                    </td>
-                                </tr>
-                                <tr style="border: none;">
-                                    <td style="width: 50%; border: none; padding: 2px 0; background: transparent; vertical-align: middle;">
-                                        <div style="font-size: 8.5px; font-family: Arial, sans-serif; display: flex; align-items: center;"><strong style="color: #1e3a8a; width: 105px; flex-shrink: 0; text-transform: uppercase; letter-spacing: 0.2px;">CONTACT NO.:</strong><span style="color: #000000; font-weight: bold;">${report.mobile || "+971 50 0000000"}</span></div>
-                                    </td>
-                                    <td style="width: 50%; border: none; padding: 2px 0; background: transparent; vertical-align: middle;">
-                                        <div style="font-size: 8.5px; font-family: Arial, sans-serif; display: flex; align-items: center;"><strong style="color: #1e3a8a; width: 78px; flex-shrink: 0; text-transform: uppercase; letter-spacing: 0.2px;">EMAIL:</strong><span style="color: #000000; font-weight: bold; text-transform: none; word-break: break-all;">${report.email || "pestcontrol@alwafagroupuae.com"}</span></div>
-                                    </td>
-                                </tr>
-                                <tr style="border: none;">
-                                    <td style="width: 50%; border: none; padding: 2px 0; background: transparent; vertical-align: middle;">
-                                        <div style="font-size: 8.5px; font-family: Arial, sans-serif; display: flex; align-items: center;"><strong style="color: #1e3a8a; width: 105px; flex-shrink: 0; text-transform: uppercase; letter-spacing: 0.2px;">TIME START:</strong><span style="color: #000000; font-weight: bold;">${report.startTime || "2:45 PM"}</span></div>
-                                    </td>
-                                    <td style="width: 50%; border: none; padding: 2px 0; background: transparent; vertical-align: middle;">
-                                        <div style="font-size: 8.5px; font-family: Arial, sans-serif; display: flex; align-items: center;"><strong style="color: #1e3a8a; width: 78px; flex-shrink: 0; text-transform: uppercase; letter-spacing: 0.2px;">TIME END:</strong><span style="color: #000000; font-weight: bold;">${report.endTime || "3:20 PM"}</span></div>
-                                    </td>
-                                </tr>
-                            </table>
+        <!-- 2. CLIENT & DETAILS SECTION -->
+        <div class="dash-section dash-card">
+            <table class="dash-two-col-table">
+                <tr>
+                    <td style="width: 50%;">
+                        <div class="dash-kv-row">
+                            <span class="dash-kv-lbl">CLIENT NAME:</span>
+                            <span class="dash-kv-val" style="text-transform: uppercase;">${safeFacility}</span>
                         </div>
-
-                        <!-- CHECKLISTS & SCOPE GRID (Side-By-Side inside a single wide card) -->
-                        <div class="section-box" style="padding: 5px 8px;">
-                            <table style="width: 100%; border: none; margin: 0; padding: 0; background: transparent;">
-                                <tr style="border: none;">
-                                    <td style="width: 53%; padding: 0 10px 0 0; border: none; background: transparent; vertical-align: top; border-right: 1.5px dashed #cbd5e1;">
-                                        <div style="font-size: 9px; font-weight: 900; color: #003366; text-transform: uppercase; border-bottom: 1.5px dashed #cbd5e1; padding-bottom: 2px; margin-bottom: 4px;">Service Checklists:</div>
-                                        <div class="checkbox-grid" style="grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px 4px;">
-                                            ${serviceCategories
-                                              .map((item) => {
-                                                const isChecked =
-                                                  report.categories?.some(
-                                                    (c: any) =>
-                                                      c &&
-                                                      typeof c === "string" &&
-                                                      c.toLowerCase() ===
-                                                        item.toLowerCase(),
-                                                  ) ||
-                                                  report.methods?.some(
-                                                    (m: any) =>
-                                                      m &&
-                                                      typeof m === "string" &&
-                                                      m.toLowerCase() ===
-                                                        item.toLowerCase(),
-                                                  );
-                                                return `<div class="checkbox-item">
-                                                    <span class="checkbox-box ${isChecked ? "" : "unchecked"}" style="width:11px; height:11px; font-size:8px; margin-right:4px;">${isChecked ? "✔" : ""}</span>
-                                                    <span style="font-weight: bold; font-size: 8px;">${item}</span>
-                                                </div>`;
-                                              })
-                                              .join("")}
-                                        </div>
-                                    </td>
-                                    
-                                    <td style="width: 50%; padding: 0 0 0 15px; border: none; background: transparent; vertical-align: top;">
-                                        <div style="font-size: 10px; font-weight: 900; color: #003366; text-transform: uppercase; border-bottom: 1.5px dashed #cbd5e1; padding-bottom: 3px; margin-bottom: 6px;">Treatment Scope (ABBR):</div>
-                                        <div class="checkbox-grid" style="grid-template-columns: repeat(3, 1fr);">
-                                            ${treatmentScopes
-                                              .map((item) => {
-                                                const isChecked =
-                                                  report.categories?.some(
-                                                    (c: any) => {
-                                                      if (
-                                                        !c ||
-                                                        typeof c !== "string"
-                                                      )
-                                                        return false;
-                                                      const lc =
-                                                        c.toLowerCase();
-                                                      return (
-                                                        lc ===
-                                                          item.toLowerCase() ||
-                                                        lc ===
-                                                          `${item.toLowerCase()} treatment` ||
-                                                        lc.startsWith(
-                                                          item.toLowerCase() +
-                                                            " ",
-                                                        )
-                                                      );
-                                                    },
-                                                  );
-                                                return `<div class="checkbox-item">
-                                                    <span class="checkbox-box ${isChecked ? "" : "unchecked"}">${isChecked ? "✔" : ""}</span>
-                                                    <span style="font-weight: bold; font-size: 9px;">${item}</span>
-                                                </div>`;
-                                              })
-                                              .join("")}
-                                        </div>
-                                    </td>
-                                </tr>
-                            </table>
+                        <div class="dash-kv-row">
+                            <span class="dash-kv-lbl">CONTACT NO. (OPT):</span>
+                            <span class="dash-kv-val" style="font-weight: 700; color: #1e293b;">${safeMobile}</span>
                         </div>
-
-                        <!-- COVERED AREAS -->
-                        <div class="section-box">
-                            <div class="section-header" style="color: #003366;">Covered Area Details & Findings:</div>
-                            <div class="text-area-box">${(() => {
-                              const rawLines = Array.isArray(report.areas)
-                                ? report.areas.flatMap((a: any) => String(a || "").split(/\r?\n/)).map((s: string) => s.trim()).filter(Boolean)
-                                : typeof report.areas === "string" && report.areas.trim()
-                                  ? report.areas.split(/\r?\n/).map((s: string) => s.trim()).filter(Boolean)
-                                  : [];
-                              if (rawLines.length === 0) {
-                                return language === "bn" ? "কোন বিবরণ নেই" : "No details recorded";
-                              }
-                              return `<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 10px;">${rawLines
-                                .map((line: string) => {
-                                  const spanFull = line.length > 34 ? "grid-column: 1 / -1;" : "";
-                                  return `<div style="${spanFull} white-space: normal; word-break: break-word;">• ${line}</div>`;
-                                })
-                                .join("")}</div>`;
-                            })()}</div>
+                        <div class="dash-kv-row">
+                            <span class="dash-kv-lbl">TIME START:</span>
+                            <span class="dash-kv-val" style="font-weight: 700; color: #1e293b; text-transform: uppercase;">${safeStart}</span>
                         </div>
-
-                        <!-- GRID OF METHOD OF APPLICATION, TREATMENT, EFFICACY (Single card enclosing 3 columns) -->
-                        <div class="section-box" style="padding: 6px 10px; margin-bottom: 0;">
-                            <table style="width: 100%; border: none; border-collapse: collapse; background: transparent; margin: 0;">
-                                <tr style="border: none;">
-                                    <!-- Application Method -->
-                                    <td style="width: 35%; padding: 0 10px 0 0; border: none; background: transparent; vertical-align: top; border-right: 1.5px dashed #cbd5e1;">
-                                        <div style="font-size: 9.5px; font-weight: 900; color: #003366; text-transform: uppercase; border-bottom: 1.5px dashed #cbd5e1; padding-bottom: 3px; margin-bottom: 5px;">Method of Application:</div>
-                                        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 6px; font-size: 8.5px; line-height: 1.3;">
-                                            ${appMethods
-                                              .map((item) => {
-                                                const isChecked =
-                                                  report.methods?.some(
-                                                    (m: any) =>
-                                                      m &&
-                                                      typeof m === "string" &&
-                                                      m.toLowerCase() ===
-                                                        item.toLowerCase(),
-                                                  );
-                                                return `<div style="display:flex; align-items:center;">
-                                                    <span class="checkbox-box ${isChecked ? "" : "unchecked"}" style="width:12px; height:12px; font-size:9px; margin-right:5px;">${isChecked ? "✔" : ""}</span>
-                                                    <span style="font-weight:bold; white-space:nowrap;">${item}</span>
-                                                </div>`;
-                                              })
-                                              .join("")}
-                                        </div>
-                                    </td>
-                                    
-                                    <!-- Treatment Method -->
-                                    <td style="width: 34%; padding: 0 10px; border: none; background: transparent; vertical-align: top; border-right: 1.5px dashed #cbd5e1;">
-                                        <div style="font-size: 9.5px; font-weight: 900; color: #003366; text-transform: uppercase; border-bottom: 1.5px dashed #cbd5e1; padding-bottom: 3px; margin-bottom: 5px;">Method of Treatment:</div>
-                                        <div style="display: flex; flex-direction: column; gap: 4px; font-size: 8.5px; line-height: 1.3;">
-                                            ${treatMethods
-                                              .map((item) => {
-                                                const isChecked =
-                                                  report.methods?.some(
-                                                    (m: any) =>
-                                                      m &&
-                                                      typeof m === "string" &&
-                                                      m.toLowerCase() ===
-                                                        item.toLowerCase(),
-                                                  );
-                                                return `<div style="display:flex; align-items:center;">
-                                                    <span class="checkbox-box ${isChecked ? "" : "unchecked"}" style="width:12px; height:12px; font-size:9px; margin-right:5px;">${isChecked ? "✔" : ""}</span>
-                                                    <span style="font-weight:bold;">${item}</span>
-                                                </div>`;
-                                              })
-                                              .join("")}
-                                        </div>
-                                    </td>
-                                    
-                                    <!-- Efficacy Rating -->
-                                    <td style="width: 31%; padding: 0 0 0 10px; border: none; background: transparent; vertical-align: top;">
-                                        <div style="display: flex; flex-direction: column; justify-content: space-between; min-height: 78px;">
-                                            <div>
-                                                <div style="font-size: 9.5px; font-weight: 900; color: #003366; text-transform: uppercase; border-bottom: 1.5px dashed #cbd5e1; padding-bottom: 3px; margin-bottom: 5px;">Effectiveness / Efficacy:</div>
-                                                <div style="font-size: 8.5px; line-height: 1.4;">
-                                                    ${efficacyRatings
-                                                      .map((item) => {
-                                                        const isChecked =
-                                                          report.methods?.some(
-                                                            (m: any) =>
-                                                              m &&
-                                                              typeof m ===
-                                                                "string" &&
-                                                              m.toLowerCase() ===
-                                                                item.toLowerCase(),
-                                                          );
-                                                        return `<div style="display:flex; align-items:center; margin-bottom: 3px;">
-                                                            <span class="checkbox-box ${isChecked ? "" : "unchecked"}" style="width:12px; height:12px; font-size:9px; margin-right:5px;">${isChecked ? "✔" : ""}</span>
-                                                            <span style="font-weight:bold;">${item}</span>
-                                                        </div>`;
-                                                      })
-                                                      .join("")}
-                                                </div>
-                                            </div>
-                                            <div style="margin-top: 4px; padding: 2px 6px; background-color: #FEF9C3; border: 1px solid #FEF08A; border-radius: 4px; display: flex; align-items: center; gap: 2px; font-size: 8px; color: #854D0E; font-weight: bold; line-height: 1;">
-                                                <span style="font-size: 10px; margin-right: 2px;">🛡️</span> Verified safe formula values
-                                            </div>
-                                        </div>
-                                    </td>
-                                </tr>
-                            </table>
-        </div>
-    </div> <!-- END PAGE 1 WRAPPER -->
-    </div> <!-- END PAGE 1 SHEET -->
-
-    <!-- START PAGE 2 SHEET -->
-    <div class="page-sheet page-2-sheet">
-    <!-- START PAGE 2 WRAPPER -->
-    <div class="report-wrapper page-2-wrapper">
-        <!-- Background Watermark Star -->
-        <div class="watermark-absolute">
-            <svg viewBox="0 0 100 100"><polygon points="50,5 64,36 98,36 71,57 81,91 50,70 19,91 29,57 2,36 36,36" fill="#ED1C24" /></svg>
-        </div>
-
-        <!-- INFESTATION MONITORING TABLE AT TOP OF PAGE 2 -->
-        <div class="section-box" style="page-break-inside: avoid; break-inside: avoid;">
-                            <div class="section-header" style="color: #003366;">4. Infestation Monitoring Table / Detailed Incidence Matrix:</div>
-                            <table class="pest-table">
-                                <thead>
-                                    <tr>
-                                        <th style="width: 35%; text-align: left; background-color: #002244;">Pest Type / Species</th>
-                                        <th style="width: 10%; text-align: center; background-color: #002244;">None</th>
-                                        <th style="width: 10%; text-align: center; background-color: #002244;">Low</th>
-                                        <th style="width: 10%; text-align: center; background-color: #002244;">Medium</th>
-                                        <th style="width: 10%; text-align: center; background-color: #002244;">High</th>
-                                        <th style="width: 25%; text-align: left; background-color: #002244;">Findings Location</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${
-                                      Object.keys(report.infestation || {})
-                                        .length > 0
-                                        ? Object.entries(report.infestation)
-                                            .map(([key, level]: any) => {
-                                              const match = key.match(
-                                                /^([^(]+)(?:\s*\(([^)]+)\))?/,
-                                              );
-                                              const pestName = match
-                                                ? match[1].trim()
-                                                : key;
-                                              const findingsLocation =
-                                                match && match[2]
-                                                  ? match[2].trim()
-                                                  : "N/A";
-                                              const currentLevel = String(
-                                                level || "None",
-                                              )
-                                                .trim()
-                                                .toLowerCase();
-                                              return `<tr>
-                                            <td style="font-weight: bold; font-size: 9px; text-transform: uppercase;">${pestName}</td>
-                                            <td style="text-align: center; vertical-align: middle;">
-                                                <div class="table-check-box ${currentLevel === "none" ? "checked" : ""}">${currentLevel === "none" ? "✔" : ""}</div>
-                                            </td>
-                                            <td style="text-align: center; vertical-align: middle;">
-                                                <div class="table-check-box ${currentLevel === "low" ? "checked" : ""}">${currentLevel === "low" ? "✔" : ""}</div>
-                                            </td>
-                                            <td style="text-align: center; vertical-align: middle;">
-                                                <div class="table-check-box ${currentLevel === "medium" ? "checked" : ""}">${currentLevel === "medium" ? "✔" : ""}</div>
-                                            </td>
-                                            <td style="text-align: center; vertical-align: middle;">
-                                                <div class="table-check-box ${currentLevel === "high" ? "checked" : ""}">${currentLevel === "high" ? "✔" : ""}</div>
-                                            </td>
-                                            <td style="font-size: 8.5px; text-transform: uppercase; font-weight: bold;">${findingsLocation}</td>
-                                        </tr>`;
-                                            })
-                                            .join("")
-                                        : `
-                                        <tr>
-                                            <td colspan="6" style="text-align: center; font-style: italic; color: #64748b; padding: 8px;">
-                                                ${language === "bn" ? "কোন উপদ্বব রিপোর্ট নেই" : "No infestation metrics recorded"}
-                                            </td>
-                                        </tr>
-                                    `
-                                    }
-                                </tbody>
-                            </table>
+                    </td>
+                    <td style="width: 50%;">
+                        <div class="dash-kv-row">
+                            <span class="dash-kv-lbl" style="min-width: 82px;">ADDRESS:</span>
+                            <span class="dash-kv-val" style="font-weight: 700; text-transform: uppercase;">${safeAddress}</span>
                         </div>
-
-        <!-- CHEMICAL DOSAGES TABLE -->
-        <div class="section-box" style="page-break-inside: avoid; break-inside: avoid;">
-                            <div class="section-header" style="color: #003366;">5. Chemical Dosages & Dilution Doses Registered:</div>
-                            <table class="chemical-table">
-                                <thead>
-                                    <tr>
-                                        <th style="text-align: left; width: 50%; background-color: #002244;">Chemical Name</th>
-                                        <th style="text-align: left; width: 30%; background-color: #002244;">Dilution Rate</th>
-                                        <th style="text-align: left; width: 20%; background-color: #002244;">Qty Spec</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${
-                                      report.chemicals &&
-                                      report.chemicals.length > 0
-                                        ? report.chemicals
-                                            .map(
-                                              (chem: any) => `
-                                        <tr>
-                                            <td style="font-weight: bold; text-transform: uppercase; font-size: 9px;">${chem.name}</td>
-                                            <td style="font-weight: bold;">${chem.dilution || "10ml / 1 L"}</td>
-                                            <td style="font-weight: bold; color: #ef1c24;">${chem.used || "100 ML"}</td>
-                                        </tr>
-                                    `,
-                                            )
-                                            .join("")
-                                        : `
-                                        <tr>
-                                            <td colspan="3" style="text-align: center; font-style: italic; color: #64748b; padding: 10px;">
-                                                ${language === "bn" ? "কোন রাসায়নিক ব্যবহার করা হয়নি" : "No chemical material usage logs"}
-                                            </td>
-                                        </tr>
-                                    `
-                                    }
-                                </tbody>
-                            </table>
+                        <div class="dash-kv-row">
+                            <span class="dash-kv-lbl" style="min-width: 82px;">EMAIL (OPT):</span>
+                            <span class="dash-kv-val" style="font-weight: 700; color: #1e293b; word-break: break-all;">${safeEmail}</span>
                         </div>
-
-        <!-- SANITARY RATINGS & CREW -->
-        <div class="sanitation-proofing-row" style="page-break-inside: avoid; break-inside: avoid;">
-            <table style="width: 100%; border: none; border-collapse: separate; border-spacing: 8px 0; margin: 0 -8px; background: transparent; margin-bottom: 5px;">
-                            <tr style="border: none;">
-                                <td style="width: 50%; padding: 0; border: none; background: transparent; vertical-align: top;">
-                                    <div class="section-box" style="margin-bottom: 0; padding: 5px 8px;">
-                                        <div class="section-header" style="color: #003366;">Sanitation Conditions:</div>
-                                        <div>
-                                            <div style="display: flex; gap: 10px;">
-                                                <div style="display: flex; align-items: center; font-size: 8.5px; font-weight: bold; color: #475569;">
-                                                    <span class="circular-radio ${report.sanitation?.toLowerCase() === "poor" ? "active" : ""}"></span> Poor
-                                                </div>
-                                                <div style="display: flex; align-items: center; font-size: 8.5px; font-weight: bold; color: #475569;">
-                                                    <span class="circular-radio ${report.sanitation?.toLowerCase() === "satisfactory" ? "active" : ""}"></span> Satisfactory
-                                                </div>
-                                                <div style="display: flex; align-items: center; font-size: 8.5px; font-weight: bold; color: #020617;">
-                                                    <span class="circular-radio ${!report.sanitation || report.sanitation?.toLowerCase() === "good" ? "active" : ""}"></span> Good
-                                                </div>
-                                            </div>
-                                            <div style="font-size: 8px; color: #475569; margin-top: 3px; font-family: Arial, Helvetica, sans-serif; border: 1px solid #cbd5e1; padding: 2.5px 5px; border-radius: 4px; background-color: #f8fafc;">
-                                                Remarks: <span style="font-weight: bold; color: #000;">${report.sanitationRemarks || "No remarks."}</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </td>
-                                
-                                <td style="width: 50%; padding: 0; border: none; background: transparent; vertical-align: top;">
-                                    <div class="section-box" style="margin-bottom: 0; padding: 4px 7px;">
-                                        <div class="section-header" style="color: #003366;">Proofing Conditions:</div>
-                                        <div>
-                                            <div style="display: flex; gap: 10px;">
-                                                <div style="display: flex; align-items: center; font-size: 8px; font-weight: bold; color: #475569;">
-                                                    <span class="circular-radio ${report.proofing?.toLowerCase() === "poor" ? "active" : ""}"></span> Poor
-                                                </div>
-                                                <div style="display: flex; align-items: center; font-size: 8px; font-weight: bold; color: #475569;">
-                                                    <span class="circular-radio ${report.proofing?.toLowerCase() === "satisfactory" ? "active" : ""}"></span> Satisfactory
-                                                </div>
-                                                <div style="display: flex; align-items: center; font-size: 8px; font-weight: bold; color: #020617;">
-                                                    <span class="circular-radio ${!report.proofing || report.proofing?.toLowerCase() === "good" ? "active" : ""}"></span> Good
-                                                </div>
-                                            </div>
-                                            <div style="font-size: 8px; color: #475569; margin-top: 3px; font-family: Arial, Helvetica, sans-serif; border: 1px solid #cbd5e1; padding: 2.5px 5px; border-radius: 4px; background-color: #f8fafc;">
-                                                Remarks: <span style="font-weight: bold; color: #000;">${report.proofingRemarks || "No remarks."}</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </td>
-                            </tr>
+                        <div class="dash-kv-row">
+                            <span class="dash-kv-lbl" style="min-width: 82px;">TIME END:</span>
+                            <span class="dash-kv-val" style="font-weight: 700; text-transform: uppercase;">${safeEnd}</span>
+                        </div>
+                    </td>
+                </tr>
             </table>
         </div>
 
-        <!-- RECOMMENDATIONS -->
-        <div class="section-box" style="padding: 4px 7px; margin-bottom: 4px;">
-                            <div class="section-header" style="color: #003366;">6. Operational Compliance Advisories / Recommendations:</div>
-                            <div style="font-size: 8px; color: #1e293b; font-family: Arial, Helvetica, sans-serif; line-height: 1.25; padding: 4px 6px; border: 1.5px solid #000000; border-radius: 4px; background-color: #f8fafc;">
-                                ${
-                                  Array.isArray(report.recommendations) &&
-                                  report.recommendations.length > 0
-                                    ? report.recommendations
-                                        .map(
-                                          (rec: string, idx: number) => `
-                                    <div style="margin-bottom: 1.5px;"><b>${idx + 1}.</b> ${rec}</div>
-                                `,
-                                        )
-                                        .join("")
-                                    : typeof report.recommendations === "string" && report.recommendations.trim()
-                                    ? `<div style="margin-bottom: 1.5px;"><b>1.</b> ${report.recommendations}</div>`
-                                    : `
-                                    <div style="margin-bottom: 1.5px;"><b>1.</b> Please seal the identified gap in the door frame located in facility management offices to help in excluding the pest entry from outside and provide pest free environment.</div>
-                                `
-                                }
+        <!-- 3. SERVICE CHECKLISTS & TREATMENT SCOPE -->
+        <div class="dash-section dash-card">
+            <table class="dash-two-col-table">
+                <tr>
+                    <td style="width: 52%;">
+                        <div class="dash-box-heading">SERVICE CHECKLISTS:</div>
+                        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 4px;">
+                            ${serviceCategories
+                              .map((item) => {
+                                const isChecked =
+                                  report.categories?.some(
+                                    (c: any) =>
+                                      c &&
+                                      typeof c === "string" &&
+                                      c.toLowerCase() === item.toLowerCase(),
+                                  ) ||
+                                  report.methods?.some(
+                                    (m: any) =>
+                                      m &&
+                                      typeof m === "string" &&
+                                      m.toLowerCase() === item.toLowerCase(),
+                                  );
+                                return `<div class="dash-chk-row">
+                                    <span class="dash-chk-box ${isChecked ? "on-em" : ""}">${isChecked ? "✔" : ""}</span>
+                                    <span style="white-space: nowrap;">${item}</span>
+                                </div>`;
+                              })
+                              .join("")}
+                        </div>
+                    </td>
+                    <td style="width: 48%;">
+                        <div class="dash-box-heading">TREATMENT SCOPE (ABBR):</div>
+                        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 6px;">
+                            ${treatmentScopes
+                              .map((item) => {
+                                const isChecked = report.categories?.some((c: any) => {
+                                  if (!c || typeof c !== "string") return false;
+                                  const lc = c.toLowerCase();
+                                  return (
+                                    lc === item.toLowerCase() ||
+                                    lc === `${item.toLowerCase()} treatment` ||
+                                    lc.startsWith(item.toLowerCase() + " ")
+                                  );
+                                });
+                                return `<div class="dash-chk-row">
+                                    <span class="dash-chk-box ${isChecked ? "on-in" : ""}">${isChecked ? "✔" : ""}</span>
+                                    <span style="white-space: nowrap;">${item}</span>
+                                </div>`;
+                              })
+                              .join("")}
+                        </div>
+                    </td>
+                </tr>
+            </table>
+        </div>
+
+        <!-- 4. COVERED AREA DETAILS & FINDINGS -->
+        <div class="dash-section dash-card" style="padding: 7px 9px;">
+            <div class="dash-box-heading">COVERED AREA DETAILS &amp; FINDINGS:</div>
+            ${
+              areaItems.length > 0
+                ? `<div class="dash-areas-inner">
+                    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 10px;">
+                        ${areaItems
+                          .map((line: string) => {
+                            const spanFull =
+                              line.length > 34 ? "grid-column: 1 / -1;" : "";
+                            return `<div style="${spanFull} word-break: break-word;">• ${escapeHtml(line)}</div>`;
+                          })
+                          .join("")}
+                    </div>
+                </div>`
+                : `<div style="color: #94a3b8; font-style: italic; font-size: 9px; padding: 3px 0;">
+                    ${language === "bn" ? "কোন কাভারেজ এরিয়া বিবরণী যুক্ত করা নাই।" : "No covered area details logged."}
+                </div>`
+            }
+        </div>
+
+        <!-- 5. METHOD OF APPLICATION / TREATMENT / EFFICACY -->
+        <div class="dash-section dash-card">
+            <table class="dash-two-col-table">
+                <tr>
+                    <td style="width: 34%;">
+                        <div class="dash-box-heading">METHOD OF APPLICATION:</div>
+                        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px;">
+                            ${appMethods
+                              .map((item) => {
+                                const isChecked = report.methods?.some(
+                                  (m: any) =>
+                                    m &&
+                                    typeof m === "string" &&
+                                    m.toLowerCase() === item.toLowerCase(),
+                                );
+                                return `<div class="dash-chk-row" style="font-size: 8.5px;">
+                                    <span class="dash-chk-box ${isChecked ? "on-em" : ""}" style="width:12px; height:12px; font-size:8px;">${isChecked ? "✔" : ""}</span>
+                                    <span style="white-space: nowrap;">${item}</span>
+                                </div>`;
+                              })
+                              .join("")}
+                        </div>
+                    </td>
+                    <td style="width: 33%;">
+                        <div class="dash-box-heading">METHOD OF TREATMENT:</div>
+                        <div style="display: flex; flex-direction: column; gap: 4px;">
+                            ${treatMethods
+                              .map((item) => {
+                                const isChecked = report.methods?.some(
+                                  (m: any) =>
+                                    m &&
+                                    typeof m === "string" &&
+                                    m.toLowerCase() === item.toLowerCase(),
+                                );
+                                return `<div class="dash-chk-row" style="font-size: 8.5px;">
+                                    <span class="dash-chk-box ${isChecked ? "on-in" : ""}" style="width:12px; height:12px; font-size:8px;">${isChecked ? "✔" : ""}</span>
+                                    <span style="white-space: nowrap;">${item}</span>
+                                </div>`;
+                              })
+                              .join("")}
+                        </div>
+                    </td>
+                    <td style="width: 33%;">
+                        <div style="display: flex; flex-direction: column; justify-content: space-between; min-height: 70px;">
+                            <div>
+                                <div class="dash-box-heading">EFFECTIVENESS / EFFICACY:</div>
+                                <div style="display: flex; flex-direction: column; gap: 4px;">
+                                    ${efficacyRatings
+                                      .map((item) => {
+                                        const isChecked = report.methods?.some(
+                                          (m: any) =>
+                                            m &&
+                                            typeof m === "string" &&
+                                            m.toLowerCase() === item.toLowerCase(),
+                                        );
+                                        return `<div class="dash-chk-row" style="font-size: 8.5px;">
+                                            <span class="dash-chk-box ${isChecked ? "on-rs" : ""}" style="width:12px; height:12px; font-size:8px;">${isChecked ? "✔" : ""}</span>
+                                            <span style="white-space: nowrap;">${item}</span>
+                                        </div>`;
+                                      })
+                                      .join("")}
+                                </div>
+                            </div>
+                            <div class="dash-safe-pill">
+                                <span>🎫</span>
+                                <span>${language === "bn" ? "যাচাইকৃত নিরাপদ ফর্মূলা মানসমূহ" : "Verified safe formula values"}</span>
                             </div>
                         </div>
+                    </td>
+                </tr>
+            </table>
+        </div>
 
-                        <!-- BILLING INVOICE (IF APPLICABLE) -->
+        <!-- 6. SECTION 4: INFESTATION MONITORING TABLE (fills Page 1 first!) -->
+        <div class="dash-section dash-card" style="padding: 7px 9px;">
+            <div class="dash-box-heading">4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:</div>
+            <table class="dash-matrix-table">
+                <thead>
+                    <tr>
+                        <th style="width: 34%; text-align: left;">PEST TYPE / SPECIES</th>
+                        <th style="width: 9%; text-align: center;">NONE</th>
+                        <th style="width: 9%; text-align: center;">LOW</th>
+                        <th style="width: 9%; text-align: center;">MEDIUM</th>
+                        <th style="width: 9%; text-align: center;">HIGH</th>
+                        <th style="width: 30%; text-align: left;">FINDINGS LOCATION</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${
+                      Object.keys(report.infestation || {}).length > 0
+                        ? Object.entries(report.infestation)
+                            .map(([key, level]: any) => {
+                              const match = key.match(/^([^(]+)(?:\s*\(([^)]+)\))?/);
+                              const pestName = escapeHtml(match ? match[1].trim() : key);
+                              const findingsLocation = escapeHtml(
+                                match && match[2] ? match[2].trim() : "N/A",
+                              );
+                              const currentLevel = String(level || "None")
+                                .trim()
+                                .toLowerCase();
+                              return `<tr>
+                                <td style="font-weight: 800; text-transform: uppercase; font-size: 9px;">${pestName}</td>
+                                ${["none", "low", "medium", "high"]
+                                  .map((lvl) => {
+                                    const isSel = currentLevel === lvl;
+                                    return `<td style="text-align: center;">
+                                      <span class="dash-chk-box ${isSel ? "on-in" : ""}" style="width: 14px; height: 14px; margin: 0 auto;">${isSel ? "✔" : ""}</span>
+                                    </td>`;
+                                  })
+                                  .join("")}
+                                <td style="font-weight: 700; text-transform: uppercase; font-size: 8.5px; color: #1e293b;">${findingsLocation}</td>
+                              </tr>`;
+                            })
+                            .join("")
+                        : `<tr>
+                            <td colspan="6" style="text-align: center; font-style: italic; color: #94a3b8; padding: 7px;">
+                                ${language === "bn" ? "কোন প্রকার উপদ্রব সনাক্ত করা যায়নি।" : "No pest infestation incidence parameters recorded."}
+                            </td>
+                          </tr>`
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 7. SECTION 5: CHEMICAL DOSAGES & DILUTION -->
+        <div class="dash-section dash-rounded-card">
+            <div class="dash-indigo-title">
+                ${language === "bn" ? "৫. ব্যবহৃত কেমিক্যাল ও ডোজ জাবদা" : "5. CHEMICAL DOSAGES &amp; DILUTION DOSES REGISTERED"}
+            </div>
+            <table class="dash-matrix-table">
+                <thead>
+                    <tr>
+                        <th style="width: 50%; text-align: left;">CHEMICAL NAME</th>
+                        <th style="width: 30%; text-align: left;">DILUTION RATE</th>
+                        <th style="width: 20%; text-align: left;">QTY SPEC</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${
+                      report.chemicals && report.chemicals.length > 0
+                        ? report.chemicals
+                            .map(
+                              (chem: any) => `<tr>
+                                <td style="font-weight: 800; text-transform: uppercase; font-size: 9px;">${escapeHtml(chem.name)}</td>
+                                <td style="color: #334155; font-weight: 700;">${escapeHtml(chem.dilution || "10ml / 1 L")}</td>
+                                <td style="font-weight: 800; color: #0f172a;">${escapeHtml(chem.used || "100 ML")}</td>
+                              </tr>`,
+                            )
+                            .join("")
+                        : `<tr>
+                            <td colspan="3" style="text-align: center; font-style: italic; color: #94a3b8; padding: 7px;">
+                                ${language === "bn" ? "কোন প্রকার কেমিক্যাল উপাদান ব্যবহার করার প্রয়োজন হয়নি।" : "No chemical material usage parameters recorded for this schedule service."}
+                            </td>
+                          </tr>`
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 8. SANITATION & PROOFING CONDITIONS -->
+        <div class="dash-section dash-card">
+            <div class="dash-cond-row">
+                <div style="min-width: 112px; font-size: 9px; font-weight: 800; color: #0f172a; text-transform: uppercase;">
+                    ${language === "bn" ? "স্যানিটেশন কন্ডিশন:" : "SANITATION CONDITION:"}
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 8.8px; font-weight: 700; flex-shrink: 0;">
+                    ${(["poor", "satisfactory", "good"] as const)
+                      .map((opt) => {
+                        const isSel = safeSanitation === opt;
+                        const label =
+                          opt === "good"
+                            ? language === "bn"
+                              ? "ভালো"
+                              : "Good"
+                            : opt === "satisfactory"
+                              ? language === "bn"
+                                ? "সন্তোষজনক"
+                                : "Satisfactory"
+                              : language === "bn"
+                                ? "খারাপ"
+                                : "Poor";
+                        return `<div style="display: flex; align-items: center; gap: 4px; color: ${isSel ? "#0f172a" : "#64748b"}; font-weight: ${isSel ? "800" : "700"};">
+                            <span class="dash-radio-circle">${isSel ? '<span class="dash-radio-dot-em"></span>' : ""}</span>
+                            <span>${label}</span>
+                        </div>`;
+                      })
+                      .join("")}
+                </div>
+                <div class="dash-remarks-pill">${safeSanRemarks}</div>
+            </div>
+
+            <div class="dash-cond-row">
+                <div style="min-width: 112px; font-size: 9px; font-weight: 800; color: #0f172a; text-transform: uppercase;">
+                    ${language === "bn" ? "প্রুফিং কন্ডিশন:" : "PROOFING CONDITION:"}
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px; font-size: 8.8px; font-weight: 700; flex-shrink: 0;">
+                    ${(["poor", "satisfactory", "good"] as const)
+                      .map((opt) => {
+                        const isSel = safeProofing === opt;
+                        const label =
+                          opt === "good"
+                            ? language === "bn"
+                              ? "ভালো"
+                              : "Good"
+                            : opt === "satisfactory"
+                              ? language === "bn"
+                                ? "সন্তোষজনক"
+                                : "Satisfactory"
+                              : language === "bn"
+                                ? "খারাপ"
+                                : "Poor";
+                        return `<div style="display: flex; align-items: center; gap: 4px; color: ${isSel ? "#0f172a" : "#64748b"}; font-weight: ${isSel ? "800" : "700"};">
+                            <span class="dash-radio-circle">${isSel ? '<span class="dash-radio-dot-in"></span>' : ""}</span>
+                            <span>${label}</span>
+                        </div>`;
+                      })
+                      .join("")}
+                </div>
+                <div class="dash-remarks-pill">${safeProRemarks}</div>
+            </div>
+        </div>
+
+        <!-- 9. SECTION 6: ADVISORIES / RECOMMENDATIONS -->
+        <div class="dash-section dash-rounded-card">
+            <div class="dash-indigo-title" style="margin-bottom: 5px; border-bottom: none; padding-bottom: 0;">
+                ${language === "bn" ? "৬. স্যানিটারি নির্দেশিকা ও প্রতিরোধক পরামর্শ" : "6. OPERATIONAL COMPLIANCE ADVISORIES / RECOMMENDATIONS"}
+            </div>
+            <div style="padding: 7px 9px; background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 9.5px; color: #1e293b; line-height: 1.35; font-weight: 500;">
+                ${
+                  Array.isArray(report.recommendations) && report.recommendations.length > 0
+                    ? report.recommendations
+                        .map((rec: string) => `<div style="margin-bottom: 2px;">${escapeHtml(rec)}</div>`)
+                        .join("")
+                    : typeof report.recommendations === "string" && report.recommendations.trim()
+                      ? `<div>${escapeHtml(report.recommendations)}</div>`
+                      : `<div style="color: #64748b; font-style: italic;">Keep environmental water inlets airtight and sanitization channels active.</div>`
+                }
+            </div>
+        </div>
+
+        <!-- 10. SECTION 7: BILLING INVOICE SUMMARY (ONLY WHEN PAID) -->
+        ${
+          !isFreeBilling
+            ? `<div class="dash-section dash-rounded-card">
+                <div class="dash-indigo-title" style="color: #1e293b; border-bottom: none; padding-bottom: 0; margin-bottom: 5px;">
+                    💰 ${language === "bn" ? "৭. বিলিং তথ্য" : "7. BILLING INVOICE REPORT SUMMARY"}
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; font-size: 9px;">
+                    <div style="background: #ffffff; padding: 5px 7px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                        <div style="font-size: 7px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">INVOICE SERIAL NO</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 800; color: #1e293b; margin-top: 2px;">${escapeHtml(report.billing?.invoiceNo || `PC-${report.id}`)}</div>
+                    </div>
+                    <div style="background: #ffffff; padding: 5px 7px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                        <div style="font-size: 7px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">SUBTOTAL AMOUNT</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 800; color: #1e293b; margin-top: 2px;">${escapeHtml(report.billing?.amount || 0)} AED</div>
+                    </div>
+                    <div style="background: #ffffff; padding: 5px 7px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                        <div style="font-size: 7px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">TAX (5.0% GST)</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 700; color: #64748b; margin-top: 2px;">${escapeHtml(report.billing?.vat || 0)} AED</div>
+                    </div>
+                    <div style="background: #ecfdf5; padding: 5px 7px; border-radius: 6px; border: 1px solid #6ee7b7;">
+                        <div style="font-size: 7px; font-weight: 900; color: #047857; text-transform: uppercase;">TOTAL SECURE CHARGE</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 900; color: #065f46; font-size: 10.5px; margin-top: 2px;">${escapeHtml(report.billing?.total || 0)} AED</div>
+                    </div>
+                </div>
+            </div>`
+            : ""
+        }
+
+        <!-- 11. SECTION 8: SIGNATURES & OFFICIAL STAMP -->
+        <div class="dash-section dash-sig-section">
+            <div style="text-align: center; font-size: 9px; font-weight: 800; color: #4338ca; text-transform: uppercase; letter-spacing: 0.7px; font-family: 'Courier New', monospace; margin-bottom: 6px;">
+                ${language === "bn" ? "৮. স্বাক্ষর ও সীল ভ্যালিডেশন সনদ" : "8. OFFICIAL STAMP &amp; SEAL RECOGNITION"}
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; text-align: center;">
+                <div>
+                    <div style="font-size: 7.5px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 3px;">Client Seal / Signature</div>
+                    <div class="dash-sig-box">
                         ${
-                          !isFreeBilling
-                            ? `
-                        <div class="section-box" style="padding: 5px 8px;">
-                            <div class="section-header" style="color: #003366;">7. Billing Invoice Summary:</div>
-                            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; padding: 2px;">
-                                <div style="border: 1px solid #cbd5e1; padding: 3px; border-radius: 4px; background: #fff;">
-                                    <div style="font-size: 7px; font-weight: bold; color: #64748b; text-transform: uppercase;">Invoice Serial</div>
-                                    <div style="font-size: 8.5px; font-weight: bold; color: #0f172a; margin-top: 1px;">${report.billing?.invoiceNo || `PC-${report.id}`}</div>
-                                </div>
-                                <div style="border: 1px solid #cbd5e1; padding: 3px; border-radius: 4px; background: #fff;">
-                                    <div style="font-size: 7px; font-weight: bold; color: #64748b; text-transform: uppercase;">Subtotal</div>
-                                    <div style="font-size: 8.5px; font-weight: bold; color: #0f172a; margin-top: 1px;">${report.billing?.amount || 0} AED</div>
-                                </div>
-                                <div style="border: 1px solid #cbd5e1; padding: 3px; border-radius: 4px; background: #fff;">
-                                    <div style="font-size: 7px; font-weight: bold; color: #64748b; text-transform: uppercase;">VAT (5%)</div>
-                                    <div style="font-size: 8.5px; font-weight: bold; color: #0f172a; margin-top: 1px;">${report.billing?.vat || 0} AED</div>
-                                </div>
-                                <div style="border: 1.5px solid #bbf7d0; padding: 3px; border-radius: 4px; background: #f0fdf4;">
-                                    <div style="font-size: 7px; font-weight: 800; color: #166534; text-transform: uppercase;">Total Amount</div>
-                                    <div style="font-size: 9.5px; font-weight: 950; color: #166534; margin-top: 1px;">${report.billing?.total || 0} AED</div>
-                                </div>
-                            </div>
-                        </div>
-                        `
-                            : ""
+                          report.signatures?.client
+                            ? `<img src="${report.signatures.client}" alt="Client signature" />`
+                            : `<span style="color: #cbd5e1; font-size: 8px; font-family: 'Courier New', monospace;">[ Clinician Representative ]</span>`
                         }
+                    </div>
+                    <div style="font-size: 8.5px; font-weight: 800; color: #1e293b; margin-top: 3px;">${escapeHtml(report.contactPerson || "Authorized Officer")}</div>
+                </div>
+                <div>
+                    <div style="font-size: 7.5px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 3px;">Engineer &amp; Technician Signature</div>
+                    <div class="dash-sig-box">
+                        ${
+                          report.signatures?.technician || report.signatures?.supervisor
+                            ? `<img src="${report.signatures.technician || report.signatures.supervisor}" alt="Engineer signature" />`
+                            : `<span style="background: #f0f9ff; color: #0369a1; font-size: 8px; font-weight: 700; padding: 3px 8px; border-radius: 4px; border: 1px solid #e0f2fe;">CERTIFIED OPERATOR</span>`
+                        }
+                    </div>
+                    <div style="font-size: 8.5px; font-weight: 700; color: #1e293b; margin-top: 3px;">AL WAFA Specialist</div>
+                </div>
+            </div>
+        </div>
 
-                        <!-- SIGNATURE BLOCK -->
-                        <div class="section-box" style="border: none; padding: 0; background: transparent; margin-bottom: 0; margin-top: 6px;">
-                            <div class="signature-grid">
-                                <div class="sig-container">
-                                    <span style="font-size: 8px; font-weight: bold; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.5px;">Client Seal / Signature</span>
-                                    <div style="margin: 4px 0;">
-                                        ${
-                                          report.signatures?.client
-                                            ? `
-                                            <img class="sig-img" src="${report.signatures.client}" alt="Client signature"/>
-                                        `
-                                            : `
-                                            <div class="sig-placeholder">[ Clinician Representative ]</div>
-                                        `
-                                        }
-                                    </div>
-                                    <div style="font-size: 8.5px; font-weight: bold; color: #1e293b; border-top: 1px solid #cbd5e1; margin-top: 3px; padding-top: 3px; text-transform: uppercase;">
-                                        Authorized Officer
-                                    </div>
-                                </div>
-                                
-                                <div class="sig-container">
-                                    <span style="font-size: 8px; font-weight: bold; color: #1e3a8a; text-transform: uppercase; letter-spacing: 0.5px;">Engineer & Technician Signature</span>
-                                    <div style="margin: 4px 0;">
-                                        ${
-                                          report.signatures?.technician ||
-                                          report.signatures?.supervisor
-                                            ? `
-                                            <img class="sig-img" src="${report.signatures.technician || report.signatures.supervisor}" alt="Operator signature"/>
-                                        `
-                                            : `
-                                            <div class="sig-placeholder" style="color:#0369a1; font-weight:bold;">AL WAFA SPECIALIST</div>
-                                        `
-                                        }
-                                    </div>
-                                    <div style="font-size: 8.5px; font-weight: bold; color: #1e293b; border-top: 1px solid #cbd5e1; margin-top: 3px; padding-top: 3px; text-transform: uppercase;">
-                                        AL WAFA Specialist
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- FOOTER LETTERHEAD -->
-                        <div class="letterhead-footer">
-                            <p style="margin: 0; text-transform: uppercase; letter-spacing: 0.2px;">Tel: 04-2959731, Fax: 04-2959732, P.O Box: 181244, Deira, Dubai - United Arab Emirates</p>
-                            <p style="margin: 2px 0 0 0; text-transform: none; color: #ef1c24;">E-mail: pestcontrol@alwafagroupuae.com, wafastaruae@yahoo.com | Website: www.alwafagroupuae.com</p>
-                        </div>
-    </div> <!-- END PAGE 2 WRAPPER -->
-    </div> <!-- END PAGE 2 SHEET -->
+        <!-- 12. LETTERHEAD FOOTER -->
+        <div class="dash-section dash-footer">
+            <p style="margin: 0;">Tel: 04-2959731, Fax: 04-2959732, P.O Box: 181244, Deira, Dubai - United Arab Emirates</p>
+            <p style="margin: 1px 0 0 0; color: #ED1C24;">E-mail: pestcontrol@alwafagroupuae.com, wafastaruae@yahoo.com | Website: www.alwafagroupuae.com</p>
+        </div>
+    </div>
 </body>
 </html>`;
 
@@ -1727,16 +1777,16 @@ export const generateBulkReportsHTML = (reports: any[], language: string): strin
     <style>
         ${allStyles}
         
-        /* Force page-break parameters for wrappers in bulk printing mode */
+        /* Force page-break between separate reports in bulk printing mode, while each report fills Page 1 first */
         @media print {
-            .page-sheet, .engineering-report-wrapper,
+            .dash-print-sheet:not(:last-of-type),
+            .engineering-report-wrapper:not(:last-of-type),
             .page-sheet.page-2-sheet:not(:last-of-type) {
                 page-break-after: always !important;
                 break-after: page !important;
-                page-break-inside: auto !important;
-                break-inside: auto !important;
             }
-            .page-sheet:last-of-type, .engineering-report-wrapper:last-of-type,
+            .dash-print-sheet:last-of-type,
+            .engineering-report-wrapper:last-of-type,
             .page-sheet.page-2-sheet:last-of-type {
                 page-break-after: avoid !important;
                 break-after: avoid !important;
@@ -1779,6 +1829,12 @@ export default function ClientDirectory({
   // Custom report preview modal before downloading
   const [previewReport, setPreviewReport] = useState<ReportItem | null>(null);
 
+  // Continuous Stacked PDF Scroll Viewer state
+  const [stackedPreview, setStackedPreview] = useState<{
+    title: string;
+    reports: ReportItem[];
+  } | null>(null);
+
   useEffect(() => {
     if (!previewReport) return;
     const originalTitle = document.title;
@@ -1787,6 +1843,15 @@ export default function ClientDirectory({
       document.title = originalTitle;
     };
   }, [previewReport]);
+
+  useEffect(() => {
+    if (!stackedPreview) return;
+    const originalTitle = document.title;
+    document.title = stackedPreview.title;
+    return () => {
+      document.title = originalTitle;
+    };
+  }, [stackedPreview]);
 
   // Multi-selection state for deleting or batch-exporting ledger items
   const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
@@ -2510,6 +2575,93 @@ export default function ClientDirectory({
     },
   );
 
+  const LEDGER_EMIRATE_ORDER = [
+    "Ajman",
+    "Dubai",
+    "Sharjah",
+    "Umm Al Quwain",
+    "Ras Al Khaimah",
+    "Fujairah",
+    "Abu Dhabi",
+  ];
+
+  const sortLedgerStateReports = (list: ReportItem[]) =>
+    [...list].sort((a, b) => {
+      const dateA = a.dateOfOperation || (a as any).date || "";
+      const dateB = b.dateOfOperation || (b as any).date || "";
+      if (dateA !== dateB) {
+        return dateA.localeCompare(dateB);
+      }
+
+      const parseTimeToMinutes = (timeStr: string): number => {
+        if (!timeStr) return 0;
+        const cleanStr = timeStr.trim().toUpperCase();
+        const match = cleanStr.match(/^(\d+):(\d+)\s*(AM|PM)?/);
+        if (!match) return 0;
+
+        let hours = parseInt(match[1], 10);
+        const minutes = parseInt(match[2], 10);
+        const ampm = match[3];
+
+        if (ampm === "PM" && hours < 12) {
+          hours += 12;
+        } else if (ampm === "AM" && hours === 12) {
+          hours = 0;
+        }
+
+        return hours * 60 + minutes;
+      };
+
+      const timeA = parseTimeToMinutes(a.startTime || "");
+      const timeB = parseTimeToMinutes(b.startTime || "");
+      if (timeA !== timeB) {
+        return timeA - timeB;
+      }
+
+      const numA = parseInt(String(a.ticketNo || a.id || "").replace(/\D/g, ""), 10);
+      const numB = parseInt(String(b.ticketNo || b.id || "").replace(/\D/g, ""), 10);
+      if (!isNaN(numA) && !isNaN(numB) && numA !== numB) {
+        return numA - numB;
+      }
+
+      const ticketA = String(a.ticketNo || a.id || "");
+      const ticketB = String(b.ticketNo || b.id || "");
+      return ticketA.localeCompare(ticketB);
+    });
+
+  const getAllSortedLedgerReports = (): ReportItem[] => {
+    const ordered: ReportItem[] = [];
+    const seen = new Set<string>();
+    LEDGER_EMIRATE_ORDER.forEach((state) => {
+      const stateItems = sortLedgerStateReports(
+        activeExcelReports.filter(
+          (r) => (r.emirate || "").toLowerCase() === state.toLowerCase(),
+        ),
+      );
+      stateItems.forEach((item) => {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          ordered.push(item);
+        }
+      });
+    });
+    activeExcelReports.forEach((item) => {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        ordered.push(item);
+      }
+    });
+    return ordered;
+  };
+
+  const handleOpenStackedViewer = (title: string, targetReports: ReportItem[]) => {
+    if (!targetReports || targetReports.length === 0) return;
+    setStackedPreview({
+      title,
+      reports: targetReports,
+    });
+  };
+
   return (
     <div id="admin-location-ledger-view" className="space-y-6 pb-12">
       {/* Top Banner and Tabs Card */}
@@ -2760,6 +2912,40 @@ export default function ClientDirectory({
                   <button
                     type="button"
                     disabled={selectedReportIds.length === 0 || isBatchExporting}
+                    onClick={() => {
+                      const uniqueIds = Array.from(new Set(selectedReportIds));
+                      const selectedSet = new Set(uniqueIds);
+                      const orderedSelected = getAllSortedLedgerReports().filter((r) =>
+                        selectedSet.has(r.id),
+                      );
+                      handleOpenStackedViewer(
+                        language === "bn"
+                          ? `নির্বাচিত PDF স্ক্রল ভিউ (${orderedSelected.length})`
+                          : `Selected Stacked PDFs (${orderedSelected.length})`,
+                        orderedSelected,
+                      );
+                    }}
+                    className={`px-4 py-2.5 font-black text-xs rounded-xl transition flex items-center gap-1.5 shadow-lg ${
+                      selectedReportIds.length > 0 && !isBatchExporting
+                        ? "bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/25 cursor-pointer border border-amber-400"
+                        : "bg-slate-850 text-slate-500 cursor-not-allowed border border-slate-800"
+                    }`}
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>
+                      {language === "bn"
+                        ? selectedReportIds.length > 0
+                          ? `একসাথে দেখুন (${new Set(selectedReportIds).size})`
+                          : "একসাথে দেখুন"
+                        : selectedReportIds.length > 0
+                          ? `View Stacked (${new Set(selectedReportIds).size})`
+                          : "View Stacked"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={selectedReportIds.length === 0 || isBatchExporting}
                     onClick={() => setShowBulkDeleteConfirm(true)}
                     className={`px-4 py-2.5 font-black text-xs rounded-xl transition flex items-center gap-1.5 shadow-lg ${
                       selectedReportIds.length > 0 && !isBatchExporting
@@ -2780,26 +2966,63 @@ export default function ClientDirectory({
                   </button>
                 </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsDeleteSelectionMode(true);
-                    setSelectedReportIds([]);
-                  }}
-                  className="px-4 py-2.5 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 hover:text-indigo-350 font-black rounded-xl border border-indigo-500/25 transition flex items-center gap-1.5 cursor-pointer text-xs shadow-sm shadow-indigo-600/5 hover:scale-[1.01]"
-                  title={
-                    language === "bn"
-                      ? "একাধিক রো সিলেক্ট করে ডিলিট বা ডাউনলোড করুন"
-                      : "Enable selection mode to delete or download multiple rows"
-                  }
-                >
-                  <Layers className="w-3.5 h-3.5 text-indigo-550" />
-                  <span>
-                    {language === "bn"
-                      ? "⚙️ একাধিক সিলেক্ট করুন"
-                      : "⚙️ Select Multiple"}
-                  </span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={activeExcelReports.length === 0}
+                    onClick={() => {
+                      const orderedAll = getAllSortedLedgerReports();
+                      handleOpenStackedViewer(
+                        selectedEmirate === "ALL"
+                          ? language === "bn"
+                            ? `সকল অপারেশনাল PDF (${orderedAll.length})`
+                            : `All Operational PDFs (${orderedAll.length})`
+                          : language === "bn"
+                            ? `${selectedEmirate} সকল PDF (${orderedAll.length})`
+                            : `${selectedEmirate} Stacked PDFs (${orderedAll.length})`,
+                        orderedAll,
+                      );
+                    }}
+                    className={`px-4 py-2.5 font-black rounded-xl border transition flex items-center gap-1.5 text-xs shadow-sm ${
+                      activeExcelReports.length > 0
+                        ? "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/35 cursor-pointer hover:scale-[1.01]"
+                        : "bg-slate-850 text-slate-500 border-slate-800 cursor-not-allowed"
+                    }`}
+                    title={
+                      language === "bn"
+                        ? "সব PDF একটার পর একটা স্ক্রল করে দেখুন"
+                        : "Open all PDFs stacked vertically for continuous scroll inspection"
+                    }
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>
+                      {language === "bn"
+                        ? `📄 সব PDF দেখুন (${activeExcelReports.length})`
+                        : `📄 Stacked PDFs (${activeExcelReports.length})`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsDeleteSelectionMode(true);
+                      setSelectedReportIds([]);
+                    }}
+                    className="px-4 py-2.5 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 hover:text-indigo-350 font-black rounded-xl border border-indigo-500/25 transition flex items-center gap-1.5 cursor-pointer text-xs shadow-sm shadow-indigo-600/5 hover:scale-[1.01]"
+                    title={
+                      language === "bn"
+                        ? "একাধিক রো সিলেক্ট করে ডিলিট বা ডাউনলোড করুন"
+                        : "Enable selection mode to delete or download multiple rows"
+                    }
+                  >
+                    <Layers className="w-3.5 h-3.5 text-indigo-550" />
+                    <span>
+                      {language === "bn"
+                        ? "⚙️ একাধিক সিলেক্ট করুন"
+                        : "⚙️ Select Multiple"}
+                    </span>
+                  </button>
+                </>
               )}
 
               <button
@@ -2907,55 +3130,14 @@ export default function ClientDirectory({
               );
               if (stateReports.length === 0) return null;
 
-              const sortedStateReports = [...stateReports].sort((a, b) => {
-                const dateA = a.dateOfOperation || a.date || "";
-                const dateB = b.dateOfOperation || b.date || "";
-                if (dateA !== dateB) {
-                  return dateA.localeCompare(dateB); // Ascending: older date first, newer at bottom
-                }
-                
-                const parseTimeToMinutes = (timeStr: string): number => {
-                  if (!timeStr) return 0;
-                  const cleanStr = timeStr.trim().toUpperCase();
-                  const match = cleanStr.match(/^(\d+):(\d+)\s*(AM|PM)?/);
-                  if (!match) return 0;
-                  
-                  let hours = parseInt(match[1], 10);
-                  const minutes = parseInt(match[2], 10);
-                  const ampm = match[3];
-                  
-                  if (ampm === "PM" && hours < 12) {
-                    hours += 12;
-                  } else if (ampm === "AM" && hours === 12) {
-                    hours = 0;
-                  }
-                  
-                  return hours * 60 + minutes;
-                };
-                
-                const timeA = parseTimeToMinutes(a.startTime || "");
-                const timeB = parseTimeToMinutes(b.startTime || "");
-                if (timeA !== timeB) {
-                  return timeA - timeB; // Ascending: earlier time first, later time at bottom
-                }
-                
-                const numA = parseInt(String(a.ticketNo || a.id || "").replace(/\D/g, ""), 10);
-                const numB = parseInt(String(b.ticketNo || b.id || "").replace(/\D/g, ""), 10);
-                if (!isNaN(numA) && !isNaN(numB) && numA !== numB) {
-                  return numA - numB;
-                }
-                
-                const ticketA = String(a.ticketNo || a.id || "");
-                const ticketB = String(b.ticketNo || b.id || "");
-                return ticketA.localeCompare(ticketB);
-              });
+              const sortedStateReports = sortLedgerStateReports(stateReports);
 
               return (
                 <div
                   key={emirateState}
                   className="bg-[#1E293B]/40 border border-[#334155] rounded-2xl p-4 shadow-sm space-y-3"
                 >
-                  <div className="flex justify-between items-center border-b border-slate-700/60 pb-2">
+                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-700/60 pb-2">
                     <h3 className="text-xs font-black text-emerald-400 tracking-wide flex items-center gap-1.5 uppercase">
                       <span className="text-xs">📍</span>
                       <span>{emirateState} Operational Ledger</span>
@@ -2964,12 +3146,39 @@ export default function ClientDirectory({
                         {stateReports.length === 1 ? "Line Item" : "Line Items"}
                       </span>
                     </h3>
-                    <button
-                      onClick={() => handleExcelAddRow(emirateState)}
-                      className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer border border-slate-700"
-                    >
-                      ➕ Add Entry ({emirateState})
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenStackedViewer(
+                            language === "bn"
+                              ? `${emirateState} — সকল PDF (${sortedStateReports.length})`
+                              : `${emirateState} Stacked PDFs (${sortedStateReports.length})`,
+                            sortedStateReports,
+                          )
+                        }
+                        className="px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 hover:text-amber-200 rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer border border-amber-500/30"
+                        title={
+                          language === "bn"
+                            ? `${emirateState}-এর সব PDF একটার পর একটা স্ক্রল করে দেখুন`
+                            : `View all ${emirateState} PDFs stacked for continuous scrolling`
+                        }
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>
+                          {language === "bn"
+                            ? `সব PDF দেখুন (${sortedStateReports.length})`
+                            : `View Stacked (${sortedStateReports.length})`}
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => handleExcelAddRow(emirateState)}
+                        className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer border border-slate-700"
+                      >
+                        ➕ Add Entry ({emirateState})
+                      </button>
+                    </div>
                   </div>
 
                   {/* Spreadsheet Grid container */}
@@ -3645,102 +3854,25 @@ export default function ClientDirectory({
         </div>
       )}
 
-      {/* REPORT VALIDATION PREVIEW BEFORE DOWNLOAD */}
-      {previewReport &&
-        (() => {
-          const report = previewReport;
+      {/* REPORT VALIDATION PREVIEW BEFORE DOWNLOAD (Dashboard Style) */}
+      {previewReport && (
+        <StackedPdfViewerModal
+          title={getReportPdfFilename(previewReport)}
+          reports={[previewReport]}
+          language={language}
+          onClose={() => setPreviewReport(null)}
+        />
+      )}
 
-          return (
-            <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs transition-all animate-fadeIn font-sans">
-              <div className="bg-[#FFFDF3] border-2 border-slate-900 max-w-4xl w-full h-[90vh] flex flex-col rounded-2xl overflow-hidden shadow-2xl relative text-slate-900 font-sans border-t-8 border-t-indigo-650 animate-scale-up">
-                {/* Header Tools (Hidden in Print) */}
-                <div className="p-4 bg-slate-900 text-white flex justify-between items-center no-print shrink-0">
-                  <div className="flex items-center gap-1">
-                    <span className="text-rose-550 text-xs">●</span>
-                    <span className="text-xs font-black tracking-widest font-mono text-slate-300">
-                      {language === "bn"
-                        ? "অপারেশন প্রুফ ভিউয়ার"
-                        : "AL WAFA STAR PDF COMPLIANCE GATEWAY"}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={async () => {
-                        const iframe = document.querySelector('iframe[title="Report Preview"]') as HTMLIFrameElement;
-                        if (iframe && iframe.contentWindow) {
-                          const originalTitle = document.title;
-                          const filename = getReportPdfFilename(report);
-                          
-                          document.title = filename;
-                          if (iframe.contentWindow.document) {
-                            iframe.contentWindow.document.title = filename;
-                          }
-
-                          let restored = false;
-                          const restoreTitle = () => {
-                            if (restored) return;
-                            restored = true;
-                            // Keep clinic title until previewReport closes (handled by useEffect)
-                          };
-                          iframe.contentWindow.addEventListener("afterprint", restoreTitle, { once: true });
-                          window.addEventListener("afterprint", restoreTitle, { once: true });
-                          
-                          iframe.contentWindow.focus();
-                          iframe.contentWindow.print();
-                          
-                          setTimeout(restoreTitle, 15000);
-                        } else {
-                          await downloadFullReportPDF(report);
-                        }
-                      }}
-                      className="px-4 py-2 bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-emerald-500/30"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      <span>
-                        {language === "bn"
-                          ? "ব্রাউজার প্রিন্ট / PDF"
-                          : "Browser Print"}
-                      </span>
-                    </button>
-
-                    <button
-                      onClick={() => setPreviewReport(null)}
-                      className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-slate-700"
-                    >
-                      <span>✕ {language === "bn" ? "ফিরে যান" : "Close"}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Print Friendly Sandbox Tip (Hidden in print) */}
-                <div className="px-5 py-2.5 bg-indigo-50 border-b border-indigo-200 text-indigo-900 text-[11px] font-bold flex items-center gap-2 no-print shrink-0">
-                  <span className="animate-pulse">💡</span>
-                  <p className="leading-normal">
-                    {language === "bn"
-                      ? "ইন্টারনেট ব্রাউজার থেকে সরাসরি PDF ডাউনলোড করতে উপরের প্রিন্ট বাটনে চাপ দিন। কোনো কারণে পপআপ বা উইন্ডো না খুললে, স্ক্রীনের উপরে ডানে থাকা 'Open in New Tab' বাটনে ক্লিক করে অ্যাপটি খুলুন।"
-                      : "To download as PDF, click print and choose 'Save as PDF'. If the print layout is blocked, please click the native 'Open in New Tab' portal launcher on the top right."}
-                  </p>
-                </div>
-
-                {/* Document page viewport */}
-                <div className="flex-1 overflow-auto p-0 bg-[#323639] w-full relative">
-                  <iframe
-                    srcDoc={
-                      report.rawEngineeringData
-                        ? generateEngineeringHTML(
-                            report.rawEngineeringData,
-                            language,
-                          )
-                        : generateReportHTML(report, language)
-                    }
-                    className="w-full h-full border-0 bg-[#323639]"
-                    title="Report Preview"
-                  />
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+      {/* CONTINUOUS STACKED PDF SCROLL VIEWER MODAL (60fps Dashboard Style) */}
+      {stackedPreview && (
+        <StackedPdfViewerModal
+          title={stackedPreview.title}
+          reports={stackedPreview.reports}
+          language={language}
+          onClose={() => setStackedPreview(null)}
+        />
+      )}
 
       {/* SCREEN-CENTERED CLINIC/HOSPITAL SELECTION MODAL */}
       {activeModalReportId &&

@@ -2242,7 +2242,7 @@ export default function Dashboard({
                 </div>
 
                 {/* ================= SECTION 4: INFESTATION MONITORING TABLE ================= */}
-                <div className="print-page-break-before border border-slate-800 bg-white p-3 space-y-2">
+                <div className="border border-slate-800 bg-white p-3 space-y-2">
                   <span className="block font-black uppercase tracking-wider text-slate-900 border-b border-dashed border-slate-300 pb-1 text-[10.5px]">
                     4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:
                   </span>
@@ -2309,7 +2309,7 @@ export default function Dashboard({
                 </div>
 
                 {/* ================= LINE-BY-LINE SECTOR 5: CHEMICAL DOSAGES & DILUTION DOSES REGISTERED ================= */}
-                <div className="bg-slate-50/50 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="print-page-break-before bg-slate-50/50 border border-slate-800 rounded-xl p-4 space-y-3">
                   <div className="border-b border-dashed border-slate-300 pb-2">
                     <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-widest font-mono block">
                       {language === "bn" ? "৫. ব্যবহৃত কেমিক্যাল ও ডোজ জাবদা" : "5. CHEMICAL DOSAGES & DILUTION DOSES REGISTERED"}

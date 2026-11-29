@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from "react";
-import { ReportItem } from "../types";
 import { 
   CheckCircle2, 
   Search, 
@@ -9,10 +8,13 @@ import {
   Trash2,
   Calendar,
   Download,
-  FolderDown
+  FolderDown,
+  FileUp
 } from "lucide-react";
+import { ReportItem, LocationRegistryItem } from "../types";
 import { generateReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
 import EngineeringReport from "./EngineeringReport";
+import PdfReportImportHub from "./PdfReportImportHub";
 import { getDocuments, subscribeCollection } from "../localDatabase";
 import {
   exportSelectedReportsBatch,
@@ -24,6 +26,8 @@ interface CustomServiceModuleProps {
   language: "en" | "bn" | "ar";
   isDark: boolean;
   reports?: ReportItem[];
+  locations?: LocationRegistryItem[];
+  onBulkImportReports?: (newReports: ReportItem[]) => Promise<void> | void;
   onEditReport?: (report: ReportItem) => void;
   onDeleteReport?: (id: string) => void;
   loggedInUser?: any;
@@ -107,7 +111,7 @@ const monthsList = {
   ]
 };
 
-export default function CustomServiceModule({ language, isDark, reports = [], onEditReport, onDeleteReport, loggedInUser: propLoggedInUser }: CustomServiceModuleProps) {
+export default function CustomServiceModule({ language, isDark, reports = [], locations = [], onBulkImportReports, onEditReport, onDeleteReport, loggedInUser: propLoggedInUser }: CustomServiceModuleProps) {
   const loggedInUserStrRaw = localStorage.getItem("ALW_STAR_LOGGED_IN_USER") || sessionStorage.getItem("ALW_STAR_LOGGED_IN_USER") || localStorage.getItem("ALW_LOGGED_IN_USER_V2");
   let localLoggedInUser = null;
   if (loggedInUserStrRaw) {
@@ -132,7 +136,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
   }, [loggedInUser, emirateFilter, hasRegionalRestriction, userAllowedEmirates]);
 
   const [activeReportDetails, setActiveReportDetails] = useState<ReportItem | null>(null);
-  const [activeSystemTab, setActiveSystemTab] = useState<"service" | "engineering">("service");
+  const [activeSystemTab, setActiveSystemTab] = useState<"service" | "engineering" | "pdf_import">("service");
   const [selectedReportIds, setSelectedReportIds] = useState<string[]>([]);
   const [simulatedPrint, setSimulatedPrint] = useState(false);
   const [isBatchExporting, setIsBatchExporting] = useState(false);
@@ -409,7 +413,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
             <div className={`flex p-1 rounded-xl w-fit shrink-0 ${isDark ? "bg-slate-900 border border-slate-700" : "bg-slate-200/50"}`}>
               <button
                 onClick={() => setActiveSystemTab("service")}
-                className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-colors ${
+                className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   activeSystemTab === "service"
                     ? (isDark ? "bg-slate-700 text-white shadow-sm" : "bg-white text-slate-800 shadow-sm")
                     : (isDark ? "text-slate-400 hover:text-slate-200" : "text-slate-500 hover:text-slate-700")
@@ -419,7 +423,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
               </button>
               <button
                 onClick={() => setActiveSystemTab("engineering")}
-                className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-colors ${
+                className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   activeSystemTab === "engineering"
                     ? (isDark ? "bg-slate-700 text-white shadow-sm" : "bg-white text-slate-800 shadow-sm")
                     : (isDark ? "text-slate-400 hover:text-slate-200" : "text-slate-500 hover:text-slate-700")
@@ -427,59 +431,72 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
               >
                 {language === "bn" ? "ইঞ্জিনিয়ারিং রিপোর্ট" : "Engineering Report"}
               </button>
+              <button
+                onClick={() => setActiveSystemTab("pdf_import")}
+                className={`px-4 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                  activeSystemTab === "pdf_import"
+                    ? "bg-emerald-600 text-white shadow-sm"
+                    : (isDark ? "text-slate-400 hover:text-slate-200" : "text-slate-500 hover:text-slate-700")
+                }`}
+              >
+                <FileUp className="w-3.5 h-3.5" />
+                <span>{language === "bn" ? "PDF ইম্পোর্ট হাব" : "PDF Import Hub"}</span>
+              </button>
             </div>
             
-            <div className="flex flex-wrap flex-1 justify-end items-center gap-2 w-full md:w-auto">
-              {/* Month Filter Dropdown */}
-              <div className="relative text-xs">
-                <span className={`absolute inset-y-0 left-0 flex items-center pl-2.5 pointer-events-none ${isDark ? "text-slate-500" : "text-slate-400"}`}>
-                  <Calendar className="w-3.5 h-3.5" />
-                </span>
+            {activeSystemTab !== "pdf_import" && (
+              <div className="flex flex-wrap flex-1 justify-end items-center gap-2 w-full md:w-auto">
+                {/* Month Filter Dropdown */}
+                <div className="relative text-xs">
+                  <span className={`absolute inset-y-0 left-0 flex items-center pl-2.5 pointer-events-none ${isDark ? "text-slate-500" : "text-slate-400"}`}>
+                    <Calendar className="w-3.5 h-3.5" />
+                  </span>
+                  <select
+                    value={monthFilter}
+                    onChange={(e) => setMonthFilter(e.target.value)}
+                    className={`border text-[11px] font-bold pl-8 pr-2 py-1.5 rounded-lg outline-none cursor-pointer focus:border-indigo-500 ${isDark ? "bg-slate-900 border-slate-600 text-slate-200" : "bg-white border-slate-350 text-slate-800"}`}
+                  >
+                    {(monthsList[language] || monthsList.en).map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <select
-                  value={monthFilter}
-                  onChange={(e) => setMonthFilter(e.target.value)}
-                  className={`border text-[11px] font-bold pl-8 pr-2 py-1.5 rounded-lg outline-none cursor-pointer focus:border-indigo-500 ${isDark ? "bg-slate-900 border-slate-600 text-slate-200" : "bg-white border-slate-350 text-slate-800"}`}
+                  value={emirateFilter}
+                  onChange={(e) => setEmirateFilter(e.target.value)}
+                  className={`border text-[11px] font-bold px-2 py-1.5 rounded-lg outline-none cursor-pointer focus:border-indigo-500 ${isDark ? "bg-slate-900 border-slate-600 text-slate-200" : "bg-white border-slate-350 text-slate-800"}`}
                 >
-                  {(monthsList[language] || monthsList.en).map((m) => (
-                    <option key={m.value} value={m.value}>
-                      {m.label}
-                    </option>
+                  <option value="All">{language === "bn" ? "সব এমিরেট" : "All Emirates"}</option>
+                  {(() => {
+                    const allEm = ["Ajman", "Dubai", "Sharjah", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah", "Abu Dhabi"];
+                    return hasRegionalRestriction
+                      ? allEm.filter((em) => userAllowedEmirates.some((e) => e.toLowerCase() === em.toLowerCase()))
+                      : allEm;
+                  })().map((em) => (
+                    <option key={em} value={em}>{em}</option>
                   ))}
                 </select>
-              </div>
 
-              <select
-                value={emirateFilter}
-                onChange={(e) => setEmirateFilter(e.target.value)}
-                className={`border text-[11px] font-bold px-2 py-1.5 rounded-lg outline-none cursor-pointer focus:border-indigo-500 ${isDark ? "bg-slate-900 border-slate-600 text-slate-200" : "bg-white border-slate-350 text-slate-800"}`}
-              >
-                <option value="All">{language === "bn" ? "সব এমিরেট" : "All Emirates"}</option>
-                {(() => {
-                  const allEm = ["Ajman", "Dubai", "Sharjah", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah", "Abu Dhabi"];
-                  return hasRegionalRestriction
-                    ? allEm.filter((em) => userAllowedEmirates.some((e) => e.toLowerCase() === em.toLowerCase()))
-                    : allEm;
-                })().map((em) => (
-                  <option key={em} value={em}>{em}</option>
-                ))}
-              </select>
-
-              <div className="relative w-full sm:w-48 text-xs">
-                <span className="absolute inset-y-0 left-0 flex items-center pl-2.5 pointer-events-none text-slate-400">
-                  <Search className="w-3.5 h-3.5" />
-                </span>
-                <input
-                  type="text"
-                  value={completedSearch}
-                  onChange={(e) => setCompletedSearch(e.target.value)}
-                  placeholder={language === "bn" ? "সেন্টার বা টিকিট নম্বর..." : "Search completed clinics..."}
-                  className={`w-full text-[11px] pl-8 pr-2 py-1.5 border rounded-lg outline-none focus:border-indigo-500 ${isDark ? "bg-slate-900 border-slate-600 text-slate-200 placeholder-slate-500" : "bg-white border-slate-350 text-slate-800 placeholder-slate-400"}`}
-                />
+                <div className="relative w-full sm:w-48 text-xs">
+                  <span className="absolute inset-y-0 left-0 flex items-center pl-2.5 pointer-events-none text-slate-400">
+                    <Search className="w-3.5 h-3.5" />
+                  </span>
+                  <input
+                    type="text"
+                    value={completedSearch}
+                    onChange={(e) => setCompletedSearch(e.target.value)}
+                    placeholder={language === "bn" ? "সেন্টার বা টিকিট নম্বর..." : "Search completed clinics..."}
+                    className={`w-full text-[11px] pl-8 pr-2 py-1.5 border rounded-lg outline-none focus:border-indigo-500 ${isDark ? "bg-slate-900 border-slate-600 text-slate-200 placeholder-slate-500" : "bg-white border-slate-350 text-slate-800 placeholder-slate-400"}`}
+                  />
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
-          {selectedReportIds.length > 0 && (
+          {activeSystemTab !== "pdf_import" && selectedReportIds.length > 0 && (
             <div className={`p-4 border-b flex flex-col sm:flex-row justify-between items-center gap-3 animate-fadeIn ${
               isDark ? "bg-indigo-950/40 border-indigo-500/20 text-slate-100" : "bg-indigo-50/70 border-indigo-100 text-indigo-950"
             }`}>
@@ -559,6 +576,26 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
             </div>
           )}
 
+          {activeSystemTab === "pdf_import" ? (
+            <div className="p-5 md:p-6">
+              <PdfReportImportHub
+                reports={reports}
+                locations={locations}
+                language={language}
+                isDark={isDark}
+                loggedInUser={loggedInUser}
+                onImportReports={async (newReports) => {
+                  if (onBulkImportReports) {
+                    await onBulkImportReports(newReports);
+                  }
+                }}
+                onViewReport={(rep) => setActiveReportDetails(rep)}
+                onEditReport={onEditReport}
+                onDeleteReport={onDeleteReport}
+              />
+            </div>
+          ) : (
+            <>
           <div className={`overflow-x-auto ${isDark ? "bg-slate-800" : "bg-white"} ${selectedReportIds.length > 0 ? "" : "rounded-b-2xl"} min-h-[500px]`}>
             {filteredCompletedReports.length === 0 ? (
               <div className="p-12 text-center text-slate-400 space-y-2">
@@ -808,6 +845,8 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                 </button>
               </div>
             </div>
+          )}
+          </>
           )}
         </div>
       </div>
@@ -1134,7 +1173,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                   </div>
 
                   {/* ================= SECTION 4: INFESTATION MONITORING TABLE ================= */}
-                  <div className="print-page-break-before border border-slate-800 bg-white p-3 space-y-2 relative z-10">
+                  <div className="border border-slate-800 bg-white p-3 space-y-2 relative z-10">
                     <span className="block font-black uppercase tracking-wider text-slate-900 border-b border-dashed border-slate-300 pb-1 text-[10.5px]">
                       4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:
                     </span>
@@ -1201,7 +1240,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], on
                   </div>
 
                   {/* ================= LINE-BY-LINE SECTOR 5: CHEMICAL DOSAGES & DILUTION DOSES REGISTERED ================= */}
-                  <div className="bg-slate-50/50 border border-slate-800 rounded-xl p-4 space-y-3 relative z-10">
+                  <div className="print-page-break-before bg-slate-50/50 border border-slate-800 rounded-xl p-4 space-y-3 relative z-10">
                     <div className="border-b border-dashed border-slate-300 pb-2">
                       <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-widest font-mono block">
                         {language === "bn" ? "৫. ব্যবহৃত কেমিক্যাল ও ডোজ জাবদা" : "5. CHEMICAL DOSAGES & DILUTION DOSES REGISTERED"}

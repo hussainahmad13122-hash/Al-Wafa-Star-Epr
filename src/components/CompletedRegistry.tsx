@@ -14,9 +14,11 @@ import {
   ExternalLink,
   Calendar,
   Download,
-  FolderDown
+  FolderDown,
+  FileUp
 } from "lucide-react";
 import { generateReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
+import PdfReportImportHub from "./PdfReportImportHub";
 import {
   exportSelectedReportsBatch,
   BatchExportMode,
@@ -161,6 +163,8 @@ interface CompletedRegistryProps {
   setTab: (tab: string) => void;
   onSelectReport: (report: ReportItem) => void;
   onUpdateReports?: (reports: ReportItem[]) => void;
+  onBulkImportReports?: (newReports: ReportItem[]) => Promise<void> | void;
+  onDeleteReport?: (id: string) => Promise<void> | void;
   onEditReport?: (report: ReportItem) => void;
   supervisors?: SupervisorRegistryItem[];
   loggedInUser?: any;
@@ -174,6 +178,8 @@ export default function CompletedRegistry({
   setTab,
   onSelectReport,
   onUpdateReports,
+  onBulkImportReports,
+  onDeleteReport,
   onEditReport,
   supervisors = [],
   loggedInUser: propLoggedInUser,
@@ -209,6 +215,7 @@ export default function CompletedRegistry({
   const [activeReportDetails, setActiveReportDetails] = useState<ReportItem | null>(null);
   const [deleteConfirmReport, setDeleteConfirmReport] = useState<ReportItem | null>(null);
   const [simulatedPrint, setSimulatedPrint] = useState(false);
+  const [activeRegistryTab, setActiveRegistryTab] = useState<"ledger" | "pdf_import">("ledger");
 
   useEffect(() => {
     if (!activeReportDetails) return;
@@ -531,15 +538,71 @@ export default function CompletedRegistry({
             {t.subtitle}
           </p>
         </div>
-        <div className="shrink-0">
-          <span className="text-xs bg-[#10B981]/15 text-[#10B981] font-extrabold px-3 py-1.5 rounded-full border border-emerald-500/20 shadow-xs flex items-center gap-1">
-            <span className="w-1.5 h-1.5 bg-[#10B981] rounded-full inline-block animate-pulse" />
-            <span>{completedReports.length} {language === "bn" ? "টি সম্পন্ন সার্ভিস" : "Operations Completed"}</span>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className={`flex p-1 rounded-xl border ${isDark ? "bg-slate-950 border-slate-800" : "bg-slate-100 border-slate-200"}`}>
+            <button
+              type="button"
+              onClick={() => setActiveRegistryTab("ledger")}
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                activeRegistryTab === "ledger"
+                  ? isDark
+                    ? "bg-slate-800 text-white"
+                    : "bg-white text-slate-900 shadow-xs"
+                  : isDark
+                    ? "text-slate-400 hover:text-slate-200"
+                    : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {language === "bn" ? "কমপ্লিট রিপোর্টস" : "Completed Reports"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveRegistryTab("pdf_import")}
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap ${
+                activeRegistryTab === "pdf_import"
+                  ? "bg-emerald-600 text-white"
+                  : isDark
+                    ? "text-slate-400 hover:text-slate-200"
+                    : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <FileUp className="w-3.5 h-3.5" />
+              <span>{language === "bn" ? "PDF ইম্পোর্ট হাব" : "PDF Import Hub"}</span>
+            </button>
+          </div>
+
+          <span className="text-xs font-mono tabular-nums text-emerald-500 font-bold">
+            {completedReports.length} {language === "bn" ? "টি সম্পন্ন" : "Completed"}
           </span>
         </div>
       </div>
 
-      {/* Main Ledger Section mirroring Dashboard */}
+      {activeRegistryTab === "pdf_import" ? (
+        <PdfReportImportHub
+          reports={reports}
+          locations={locations}
+          language={language}
+          isDark={isDark}
+          loggedInUser={loggedInUser}
+          onImportReports={async (newReports) => {
+            if (onBulkImportReports) {
+              await onBulkImportReports(newReports);
+            } else if (onUpdateReports) {
+              onUpdateReports([...newReports, ...reports]);
+            }
+          }}
+          onViewReport={(rep) => setActiveReportDetails(rep)}
+          onEditReport={onEditReport}
+          onDeleteReport={async (id) => {
+            if (onDeleteReport) {
+              await onDeleteReport(id);
+            } else if (onUpdateReports) {
+              onUpdateReports(reports.filter((r) => r.id !== id));
+              await deleteDocument("serviceReports", id).catch(console.warn);
+            }
+          }}
+        />
+      ) : (
       <div className={`border rounded-2xl shadow-sm overflow-hidden animate-fadeIn ${
         isDark ? "bg-slate-800 border-slate-700/80" : "bg-white border-slate-200/95"
       }`}>
@@ -941,6 +1004,7 @@ export default function CompletedRegistry({
           })()}
         </div>
       </div>
+      )}
 
       {/* DELETE CONFIRMATION MODAL OVERLAY */}
       {deleteConfirmReport && (
@@ -1295,7 +1359,7 @@ export default function CompletedRegistry({
                 </div>
 
                 {/* ================= SECTION 4: INFESTATION MONITORING TABLE ================= */}
-                <div className="print-page-break-before border border-slate-800 bg-white p-3 space-y-2">
+                <div className="border border-slate-800 bg-white p-3 space-y-2">
                   <span className="block font-black uppercase tracking-wider text-slate-900 border-b border-dashed border-slate-300 pb-1 text-[10.5px]">
                     4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:
                   </span>
@@ -1362,7 +1426,7 @@ export default function CompletedRegistry({
                 </div>
 
                 {/* ================= LINE-BY-LINE SECTOR 5: CHEMICAL DOSAGES & DILUTION DOSES REGISTERED ================= */}
-                <div className="bg-slate-50/50 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="print-page-break-before bg-slate-50/50 border border-slate-800 rounded-xl p-4 space-y-3">
                   <div className="border-b border-dashed border-slate-300 pb-2">
                     <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-widest font-mono block">
                       {language === "bn" ? "৫. ব্যবহৃত কেমিক্যাল ও ডোজ জাবদা" : "5. CHEMICAL DOSAGES & DILUTION DOSES REGISTERED"}

@@ -569,16 +569,37 @@ export default function App() {
   // Supervisors registry persistent state
   const [supervisors, setSupervisors] = useState<SupervisorRegistryItem[]>(
     () => {
+      let deletedIds: string[] = [];
+      try {
+        deletedIds = JSON.parse(
+          localStorage.getItem("ALW_STANDALONE_DB_deleted_supervisors") || "[]",
+        );
+      } catch (e) {}
+
+      const standaloneSaved = localStorage.getItem(
+        "ALW_STANDALONE_DB_supervisors",
+      );
+      if (standaloneSaved) {
+        try {
+          const parsed = JSON.parse(standaloneSaved);
+          if (Array.isArray(parsed)) {
+            return parsed.filter((s) => s && !deletedIds.includes(s.id));
+          }
+        } catch (e) {}
+      }
+
       const saved = localStorage.getItem("ALW_SUPERVISORS_REGISTRY");
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed;
+            return parsed.filter((s) => s && !deletedIds.includes(s.id));
           }
         } catch (e) {}
       }
-      return INITIAL_SUPERVISORS_REGISTRY;
+      return INITIAL_SUPERVISORS_REGISTRY.filter(
+        (s) => !deletedIds.includes(s.id),
+      );
     },
   );
 
@@ -1052,17 +1073,45 @@ export default function App() {
     );
 
     // 3. Synchronize Supervisors Registry in real-time
+    if (
+      localStorage.getItem("ALW_STANDALONE_DB_supervisors") === null &&
+      supervisors.length > 0
+    ) {
+      safeLocalStorageSet(
+        "ALW_STANDALONE_DB_supervisors",
+        JSON.stringify(supervisors),
+      );
+    }
+
     const unsubscribeSupervisors = subscribeCollection<SupervisorRegistryItem>(
       "supervisors",
       (list) => {
         if (list) {
+          let deletedIds: string[] = [];
+          try {
+            deletedIds = JSON.parse(
+              localStorage.getItem("ALW_STANDALONE_DB_deleted_supervisors") ||
+                "[]",
+            );
+          } catch (e) {}
+
           setSupervisors((curr) => {
-            if (JSON.stringify(curr) !== JSON.stringify(list)) {
+            if (
+              list.length === 0 &&
+              curr.length > 0 &&
+              deletedIds.length === 0
+            ) {
+              return curr;
+            }
+            const filteredRemote = list.filter(
+              (s) => s && !deletedIds.includes(s.id),
+            );
+            if (JSON.stringify(curr) !== JSON.stringify(filteredRemote)) {
               safeLocalStorageSet(
                 "ALW_SUPERVISORS_REGISTRY",
-                JSON.stringify(list),
+                JSON.stringify(filteredRemote),
               );
-              return list;
+              return filteredRemote;
             }
             return curr;
           });
@@ -1148,6 +1197,29 @@ export default function App() {
       }
     } catch (e) {
       console.warn("Failed to add report to Firestore, saved locally:", e);
+    }
+  };
+
+  const handleBulkImportReports = async (importedReports: ReportItem[]) => {
+    const perms = getCurrentUserPermissions();
+    if (!perms.canCreateReport && !perms.canEditReport) {
+      alert("ভিজিটর মোডে এই কাজ করার অনুমতি নেই!");
+      return;
+    }
+    if (!importedReports || importedReports.length === 0) return;
+
+    setReports((prev) => {
+      const incomingMap = new Map(importedReports.map((r) => [r.id, r]));
+      const keptExisting = prev.filter((r) => !incomingMap.has(r.id));
+      const updated = [...importedReports, ...keptExisting];
+      safeLocalStorageSet("ALW_STARE_ERP_REPORTS", JSON.stringify(updated));
+      return updated;
+    });
+
+    try {
+      await saveDocumentsBulk("serviceReports", importedReports);
+    } catch (e) {
+      console.warn("Failed to bulk sync imported reports to Firestore, saved locally:", e);
     }
   };
 
@@ -1859,6 +1931,8 @@ export default function App() {
               setTab={setTab}
               onSelectReport={handleSelectReport}
               onUpdateReports={saveReports}
+              onBulkImportReports={handleBulkImportReports}
+              onDeleteReport={handleDeleteReport}
               supervisors={filteredSupervisors}
               onEditReport={(report) => {
                 setEditingReport(report);
@@ -1956,6 +2030,8 @@ export default function App() {
               language={language}
               isDark={themeMode === "dark"}
               reports={filteredReports}
+              locations={filteredLocations}
+              onBulkImportReports={handleBulkImportReports}
               onEditReport={handleEditReport}
               onDeleteReport={handleDeleteReport}
               loggedInUser={currentUser}
