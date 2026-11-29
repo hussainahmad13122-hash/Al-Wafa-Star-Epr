@@ -36,7 +36,8 @@ import {
   Minimize,
   Moon,
   Sun,
-  Trash2
+  Trash2,
+  Download
 } from "lucide-react";
 import { generateReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
 
@@ -1041,31 +1042,23 @@ export default function Dashboard({
     }
   };
 
-  // Trigger Print Overlay
-  const triggerPrintDoc = () => {
+  // Trigger Print Overlay via exact same HTML-to-PDF iframe pipeline
+  const triggerPrintDoc = async () => {
     if (!activeReportDetails) return;
 
-    const filename = getReportPdfFilename(activeReportDetails);
-    document.title = filename;
-
     setSimulatedPrint(true);
-    document.body.classList.add("pdf-download-active");
-
-    let cleaned = false;
-    const cleanup = () => {
-      if (cleaned) return;
-      cleaned = true;
-      document.body.classList.remove("pdf-download-active");
+    try {
+      const isEngineering = !!activeReportDetails.rawEngineeringData;
+      const contentHtml = isEngineering
+        ? generateEngineeringHTML(activeReportDetails.rawEngineeringData, language)
+        : generateReportHTML(activeReportDetails, language);
+      const filename = getReportPdfFilename(activeReportDetails);
+      await printHTMLContent(contentHtml, filename);
+    } catch (e) {
+      console.error(e);
+    } finally {
       setSimulatedPrint(false);
-    };
-
-    window.addEventListener("afterprint", cleanup, { once: true });
-
-    setTimeout(() => {
-      window.focus();
-      window.print();
-      setTimeout(cleanup, 15000);
-    }, 300);
+    }
   };
 
   // Filter completed items and sort chronologically descending
@@ -1947,9 +1940,17 @@ export default function Dashboard({
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  onClick={handleDownloadPDF}
+                  disabled={isGeneratingPDF || simulatedPrint}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-emerald-500/40"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{isGeneratingPDF ? (language === "bn" ? "ডাউনলোড হচ্ছে..." : "Generating PDF...") : (language === "bn" ? "PDF ডাউনলোড" : "Download PDF")}</span>
+                </button>
+                <button
                   onClick={triggerPrintDoc}
-                  disabled={simulatedPrint}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-slate-700"
+                  disabled={simulatedPrint || isGeneratingPDF}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-white font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-slate-700"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>{simulatedPrint ? (language === "bn" ? "প্রিন্ট হচ্ছে..." : "Preparing...") : (language === "bn" ? "ব্রাউজার প্রিন্ট / PDF" : "Browser Print")}</span>

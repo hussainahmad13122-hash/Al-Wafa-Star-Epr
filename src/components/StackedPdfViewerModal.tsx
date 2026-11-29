@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Printer, X, ChevronUp, ChevronDown } from "lucide-react";
+import { Printer, X, ChevronUp, ChevronDown, Download } from "lucide-react";
 import { ReportItem } from "../types";
 import {
   generateBulkReportsHTML,
@@ -8,6 +8,7 @@ import {
   getReportPdfFilename,
   printHTMLContent,
 } from "./ClientDirectory";
+import { exportSelectedReportsBatch } from "../utils/batchPdfExporter";
 
 interface StackedPdfViewerModalProps {
   title: string;
@@ -26,9 +27,22 @@ const getFacilityDisplayName = (report: any): string => {
 };
 
 const getReportSerial = (report: any, fallbackIndex: number): string => {
-  if (report?.ticketNo) return String(report.ticketNo);
+  const candidates = [report?.ticketNo, report?.slNo];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const stripped = String(raw)
+      .trim()
+      .replace(/^(?:PDF|SL|TKT|REP)-?/gi, "")
+      .replace(/-AL$/i, "")
+      .trim();
+    const digitsOnly = stripped.replace(/\D/g, "");
+    if (digitsOnly) return digitsOnly;
+  }
   const parts = String(report?.id || "").split("-");
-  if (parts.length > 1 && parts[1]) return parts[1];
+  if (parts.length > 1 && parts[1]) {
+    const d = parts[1].replace(/\D/g, "");
+    if (d) return d;
+  }
   return String(fallbackIndex + 1).padStart(4, "0");
 };
 
@@ -1124,8 +1138,28 @@ export default function StackedPdfViewerModal({
     });
   };
 
+  const [isDownloadingBatch, setIsDownloadingBatch] = useState(false);
+
+  const handleDownloadAllDirect = async () => {
+    if (reports.length === 0 || isDownloadingBatch || isPrintingAll) return;
+    if (reports.length === 1) {
+      await handlePrintSingle(reports[0]);
+      return;
+    }
+    setIsDownloadingBatch(true);
+    try {
+      await exportSelectedReportsBatch({
+        reports,
+        language,
+        mode: "download",
+      });
+    } finally {
+      setIsDownloadingBatch(false);
+    }
+  };
+
   const handlePrintAll = async () => {
-    if (reports.length === 0 || isPrintingAll) return;
+    if (reports.length === 0 || isPrintingAll || isDownloadingBatch) return;
     setIsPrintingAll(true);
     try {
       if (reports.length === 1) {
@@ -1211,8 +1245,30 @@ export default function StackedPdfViewerModal({
 
             <button
               type="button"
+              onClick={handleDownloadAllDirect}
+              disabled={isPrintingAll || isDownloadingBatch}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-emerald-500/40"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>
+                {isDownloadingBatch
+                  ? language === "bn"
+                    ? "ডাউনলোড হচ্ছে..."
+                    : "Downloading..."
+                  : total === 1
+                    ? language === "bn"
+                      ? "PDF ডাউনলোড"
+                      : "Download PDF"
+                    : language === "bn"
+                      ? `সব PDF ডাউনলোড (${total})`
+                      : `Download All (${total})`}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={handlePrintAll}
-              disabled={isPrintingAll}
+              disabled={isPrintingAll || isDownloadingBatch}
               className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-white font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-slate-700"
             >
               <Printer className="w-3.5 h-3.5" />

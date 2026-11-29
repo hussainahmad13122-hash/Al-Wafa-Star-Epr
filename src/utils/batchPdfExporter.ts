@@ -55,15 +55,23 @@ const extractSerialTag = (report: ReportItem): string => {
 };
 
 const extractDisplaySerial = (report: ReportItem): string => {
-  const idStr = String(report.id || "").trim();
-  const splitSerial = idStr.split("-")[1];
-  if (splitSerial && /^\d+$/.test(splitSerial)) {
-    return splitSerial;
+  const candidates = [report?.ticketNo, (report as any)?.slNo];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const stripped = String(raw)
+      .trim()
+      .replace(/^(?:PDF|SL|TKT|REP)-?/gi, "")
+      .replace(/-AL$/i, "")
+      .trim();
+    const digitsOnly = stripped.replace(/\D/g, "");
+    if (digitsOnly) return digitsOnly;
   }
-  if (report.ticketNo && String(report.ticketNo).trim()) {
-    return String(report.ticketNo).trim();
-  }
-  return extractSerialTag(report);
+  const idStr = String(report?.id || "").trim();
+  const repMatch = idStr.match(/^(?:REP|PDF|SL|TKT)-(\d+)/i);
+  if (repMatch?.[1]) return repMatch[1];
+  const anyDigits = idStr.replace(/\D/g, "");
+  if (anyDigits) return anyDigits.slice(0, 8);
+  return "0230";
 };
 
 const extractSortSerial = (report: ReportItem): number => {
@@ -570,22 +578,20 @@ const drawServiceReportFrame = (pdf: jsPDF): void => {
   pdf.setLineWidth(0.55);
   pdf.roundedRect(12, 10, 186, 277, 3.2, 3.2, "FD");
 
-  // Subtle centered star watermark on the cream sheet
-  drawVectorStar(pdf, 105, 148.5, 58, [254, 241, 232]);
-};
-
-const drawSubtleWatermarkOverlay = (pdf: jsPDF): void => {
+  // Centered faint red 5-point star watermark (#ED1C24, 0.06 opacity) strictly behind all content cards
   try {
     const GStateCtor = (pdf as any).GState;
     if (typeof GStateCtor === "function" && typeof (pdf as any).saveGraphicsState === "function") {
       (pdf as any).saveGraphicsState();
-      (pdf as any).setGState(new GStateCtor({ opacity: 0.045 }));
+      (pdf as any).setGState(new GStateCtor({ opacity: 0.06 }));
       drawVectorStar(pdf, 105, 148.5, 58, [237, 28, 36]);
       (pdf as any).restoreGraphicsState();
+      return;
     }
   } catch {
-    // Ignore if graphics state opacity isn't supported
+    // Fallback below if GState isn't available
   }
+  drawVectorStar(pdf, 105, 148.5, 58, [253, 240, 237]);
 };
 
 const resolveFacilityName = (report: any): string => {
@@ -627,7 +633,6 @@ const renderServiceReportVectorPdf = async (
   let y = startYOnPage;
 
   const startNewPage = () => {
-    drawSubtleWatermarkOverlay(pdf);
     pdf.addPage("a4", "portrait");
     drawServiceReportFrame(pdf);
     y = startYOnPage;
@@ -646,25 +651,25 @@ const renderServiceReportVectorPdf = async (
   pdf.setLineWidth(0.32);
   pdf.rect(marginLeft, y, contentW, headerH, "FD");
 
-  // Left metadata column
+  // Left metadata column (uniform 27mm value boxes aligned across SL. No, Date, Contract)
   const metaLabelX = marginLeft + 2.8;
-  const metaBoxX = marginLeft + 15.5;
+  const metaBoxX = marginLeft + 15.8;
+  const metaBoxW = 27.0;
   const slNo = extractDisplaySerial(report);
-  const slBoxW = Math.min(26, Math.max(17, slNo.length * 2.2 + 5));
 
   drawTextSmart(pdf, "SL. No", metaLabelX, y + 4.4, {
     fontSize: 7.4,
-    bold: true,
-    font: "courier",
+    bold: false,
+    font: "helvetica",
     color: [100, 116, 139],
     baseline: "middle",
   });
   pdf.setFillColor(254, 252, 232);
   pdf.setDrawColor(252, 165, 165);
   pdf.setLineWidth(0.3);
-  pdf.roundedRect(metaBoxX, y + 2.0, slBoxW, 4.6, 0.9, 0.9, "FD");
-  drawTextSmart(pdf, slNo, metaBoxX + slBoxW / 2, y + 4.4, {
-    fontSize: slNo.length > 8 ? 6.8 : 7.8,
+  pdf.roundedRect(metaBoxX, y + 2.0, metaBoxW, 4.6, 0.9, 0.9, "FD");
+  drawTextSmart(pdf, slNo, metaBoxX + metaBoxW / 2, y + 4.4, {
+    fontSize: slNo.length > 9 ? 6.8 : 7.8,
     bold: true,
     font: "courier",
     color: [220, 38, 38],
@@ -681,8 +686,8 @@ const renderServiceReportVectorPdf = async (
   pdf.setFillColor(255, 255, 255);
   pdf.setDrawColor(203, 213, 225);
   pdf.setLineWidth(0.25);
-  pdf.roundedRect(metaBoxX, y + 7.8, 26, 4.5, 0.9, 0.9, "FD");
-  drawTextSmart(pdf, report.dateOfOperation || "", metaBoxX + 13, y + 10.1, {
+  pdf.roundedRect(metaBoxX, y + 7.8, metaBoxW, 4.5, 0.9, 0.9, "FD");
+  drawTextSmart(pdf, String(report.dateOfOperation || (report as any).date || "—").slice(0, 16), metaBoxX + metaBoxW / 2, y + 10.1, {
     fontSize: 7.5,
     bold: true,
     font: "courier",
@@ -699,15 +704,16 @@ const renderServiceReportVectorPdf = async (
   });
   pdf.setFillColor(255, 255, 255);
   pdf.setDrawColor(203, 213, 225);
-  pdf.roundedRect(metaBoxX, y + 13.4, 26, 4.5, 0.9, 0.9, "FD");
+  pdf.roundedRect(metaBoxX, y + 13.4, metaBoxW, 4.5, 0.9, 0.9, "FD");
   drawTextSmart(
     pdf,
-    String(report.contractNo || "CON-PRE-2026").slice(0, 18),
-    metaBoxX + 13,
+    (String(report.contractNo || "").trim() || "Optional").slice(0, 16),
+    metaBoxX + metaBoxW / 2,
     y + 15.7,
     {
-      fontSize: 7.2,
+      fontSize: 7.1,
       bold: true,
+      font: "courier",
       color: [15, 23, 42],
       align: "center",
       baseline: "middle",
@@ -985,9 +991,8 @@ const renderServiceReportVectorPdf = async (
       : [];
 
   const areaInnerBoxW = contentW - 5;
-  const areaTextMaxW = areaInnerBoxW - 7; // 3.5mm horizontal inner padding on each side
+  const areaTextMaxW = areaInnerBoxW - 7;
   const areaColW = areaTextMaxW / 3;
-  const areaLineH = 3.7;
 
   type AreaBlock = {
     wrapped: { lines: string[]; isUnicode: boolean };
@@ -1001,7 +1006,7 @@ const renderServiceReportVectorPdf = async (
         ? "কোন কাভারেজ এরিয়া বিবরণী যুক্ত করা নাই।"
         : "No covered area details logged.";
     areaBlocks.push({
-      wrapped: wrapTextConsistent(pdf, emptyMsg, areaTextMaxW, 7.9, false, "helvetica"),
+      wrapped: wrapTextConsistent(pdf, emptyMsg, areaTextMaxW, 7.2, true, "courier"),
       fullRow: true,
     });
   } else {
@@ -1009,37 +1014,41 @@ const renderServiceReportVectorPdf = async (
     rawAreas.forEach((line) => {
       const fullRow = hasLongProse || line.length > 30;
       const maxW = fullRow ? areaTextMaxW : areaColW - 3;
-      const displayLine = fullRow ? line : `- ${line}`;
+      const displayLine = `• ${line}`;
       areaBlocks.push({
-        wrapped: wrapTextConsistent(pdf, displayLine, maxW, 7.9, false, "helvetica"),
+        wrapped: wrapTextConsistent(pdf, displayLine, maxW, 7.2, true, "courier"),
         fullRow,
       });
     });
   }
 
-  let innerAreaH = 3.5;
+  // Dynamically compute line height so long area notes fit cleanly on Page 1 alongside Sections 1-4
+  const totalAreaTextLines = areaBlocks.reduce((s, b) => s + b.wrapped.lines.length, 0);
+  const areaLineH = totalAreaTextLines > 16 ? 3.05 : 3.55;
+
+  let innerAreaH = 3.2;
   let colCursor = 0;
   let rowMaxLines = 0;
   for (const blk of areaBlocks) {
     if (blk.fullRow) {
       if (colCursor > 0) {
-        innerAreaH += rowMaxLines * areaLineH + 1.4;
+        innerAreaH += rowMaxLines * areaLineH + 1.2;
         colCursor = 0;
         rowMaxLines = 0;
       }
-      innerAreaH += blk.wrapped.lines.length * areaLineH + 1.4;
+      innerAreaH += blk.wrapped.lines.length * areaLineH + 1.2;
     } else {
       rowMaxLines = Math.max(rowMaxLines, blk.wrapped.lines.length);
       colCursor++;
       if (colCursor === 3) {
-        innerAreaH += rowMaxLines * areaLineH + 1.4;
+        innerAreaH += rowMaxLines * areaLineH + 1.2;
         colCursor = 0;
         rowMaxLines = 0;
       }
     }
   }
   if (colCursor > 0) {
-    innerAreaH += rowMaxLines * areaLineH + 1.4;
+    innerAreaH += rowMaxLines * areaLineH + 1.2;
   }
   innerAreaH = Math.max(13, innerAreaH + 2.0);
   const coveredBoxH = 9.5 + innerAreaH;
@@ -1063,36 +1072,36 @@ const renderServiceReportVectorPdf = async (
   pdf.setLineWidth(0.25);
   pdf.roundedRect(marginLeft + 2.5, areaInnerY, areaInnerBoxW, innerAreaH, 1, 1, "FD");
 
-  let curAreaY = areaInnerY + 4.4;
+  let curAreaY = areaInnerY + 4.2;
   colCursor = 0;
   rowMaxLines = 0;
 
   for (const blk of areaBlocks) {
     if (blk.fullRow) {
       if (colCursor > 0) {
-        curAreaY += rowMaxLines * areaLineH + 1.4;
+        curAreaY += rowMaxLines * areaLineH + 1.2;
         colCursor = 0;
         rowMaxLines = 0;
       }
-      drawWrappedBlock(pdf, blk.wrapped, marginLeft + 6.0, curAreaY, areaLineH, {
-        fontSize: 7.9,
-        bold: false,
-        font: "helvetica",
-        color: [15, 23, 42],
+      drawWrappedBlock(pdf, blk.wrapped, marginLeft + 5.6, curAreaY, areaLineH, {
+        fontSize: 7.2,
+        bold: true,
+        font: "courier",
+        color: rawAreas.length === 0 ? [148, 163, 184] : [30, 41, 59],
       });
-      curAreaY += blk.wrapped.lines.length * areaLineH + 1.4;
+      curAreaY += blk.wrapped.lines.length * areaLineH + 1.2;
     } else {
-      const colX = marginLeft + 6.0 + colCursor * areaColW;
+      const colX = marginLeft + 5.6 + colCursor * areaColW;
       drawWrappedBlock(pdf, blk.wrapped, colX, curAreaY, areaLineH, {
-        fontSize: 7.9,
-        bold: false,
-        font: "helvetica",
-        color: [15, 23, 42],
+        fontSize: 7.2,
+        bold: true,
+        font: "courier",
+        color: [30, 41, 59],
       });
       rowMaxLines = Math.max(rowMaxLines, blk.wrapped.lines.length);
       colCursor++;
       if (colCursor === 3) {
-        curAreaY += rowMaxLines * areaLineH + 1.4;
+        curAreaY += rowMaxLines * areaLineH + 1.2;
         colCursor = 0;
         rowMaxLines = 0;
       }
@@ -1366,6 +1375,9 @@ const renderServiceReportVectorPdf = async (
   y += infTableH + 2.6;
 
   // ==================== 7. SECTION 5: CHEMICAL DOSAGES ====================
+  if (pdf.getNumberOfPages() === 1) {
+    startNewPage();
+  }
   const chemicals = Array.isArray(report.chemicals) ? report.chemicals : [];
   const chemTblX = marginLeft + 3.2;
   const chemTblW = contentW - 6.4;
@@ -1493,106 +1505,105 @@ const renderServiceReportVectorPdf = async (
   y += chemBoxH + 3.0;
 
   // ==================== 8. SANITATION & PROOFING CONDITIONS ====================
-  // Dashboard-identical horizontal row layout: Title (left) | Radios (center) | Remarks input (right)
-  const labelColW = 43.0;
-  const radioColW = 58.0;
-  const remBoxX = marginLeft + labelColW + radioColW;
-  const remBoxW = contentW - labelColW - radioColW - 2.5;
+  // Stacked 2-panel card matching Page 2 design: Title (left) + Radios (right) above full-width cream remarks box
+  const condRemMaxW = contentW - 10.0;
 
-  const computeConditionRow = (remarksText: string) => {
+  const computeConditionPanel = (remarksText: string) => {
     const wrapped = wrapTextConsistent(
       pdf,
       remarksText || (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks."),
-      remBoxW - 4.0,
-      7.1,
+      condRemMaxW,
+      7.2,
       true,
       "courier",
     );
-    const pillH = Math.max(5.4, wrapped.lines.length * 3.1 + 2.2);
-    const rowH = Math.max(9.0, pillH + 3.2);
-    return { wrapped, pillH, rowH };
+    const remBoxH = Math.max(5.8, wrapped.lines.length * 3.2 + 2.6);
+    const panelH = 8.4 + remBoxH + 2.8;
+    return { wrapped, remBoxH, panelH };
   };
 
-  const drawConditionRow = (
+  const drawConditionPanel = (
     boxY: number,
     title: string,
     selectedVal: string,
-    prepared: { wrapped: { lines: string[]; isUnicode: boolean }; pillH: number; rowH: number },
+    prepared: { wrapped: { lines: string[]; isUnicode: boolean }; remBoxH: number; panelH: number },
     dotRgb: [number, number, number],
   ) => {
-    const { wrapped, pillH, rowH } = prepared;
+    const { wrapped, remBoxH, panelH } = prepared;
     pdf.setFillColor(255, 253, 249);
-    pdf.setDrawColor(71, 85, 105);
-    pdf.setLineWidth(0.3);
-    pdf.rect(marginLeft, boxY, contentW, rowH, "FD");
+    pdf.setDrawColor(30, 41, 59);
+    pdf.setLineWidth(0.32);
+    pdf.rect(marginLeft, boxY, contentW, panelH, "FD");
 
-    const midY = boxY + rowH / 2;
-
-    drawTextSmart(pdf, title, marginLeft + 2.8, midY + 0.15, {
-      fontSize: 7.2,
+    const topRowY = boxY + 4.4;
+    drawTextSmart(pdf, title, marginLeft + 3.2, topRowY, {
+      fontSize: 7.3,
       bold: true,
       color: [15, 23, 42],
       baseline: "middle",
     });
 
+    // Right-aligned radio options
     const opts = ["Poor", "Satisfactory", "Good"];
-    let ox = marginLeft + labelColW;
+    let ox = marginLeft + contentW - 60.5;
     opts.forEach((opt) => {
       const isSelected = (selectedVal || "Good").toLowerCase() === opt.toLowerCase();
       pdf.setFillColor(255, 255, 255);
       pdf.setDrawColor(148, 163, 184);
       pdf.setLineWidth(0.25);
-      pdf.circle(ox + 1.45, midY, 1.45, "FD");
+      pdf.circle(ox + 1.5, topRowY, 1.5, "FD");
       if (isSelected) {
         pdf.setFillColor(dotRgb[0], dotRgb[1], dotRgb[2]);
-        pdf.circle(ox + 1.45, midY, 0.88, "F");
+        pdf.circle(ox + 1.5, topRowY, 0.92, "F");
       }
-      drawTextSmart(pdf, opt, ox + 3.6, midY + 0.15, {
+      drawTextSmart(pdf, opt, ox + 3.8, topRowY + 0.1, {
         fontSize: 7.2,
         bold: true,
         color: isSelected ? [15, 23, 42] : [100, 116, 139],
         baseline: "middle",
       });
-      ox += opt === "Satisfactory" ? 23.0 : 15.0;
+      ox += opt === "Satisfactory" ? 23.5 : 15.5;
     });
 
-    const pillY = boxY + (rowH - pillH) / 2;
+    const remY = boxY + 7.4;
+    const remX = marginLeft + 3.2;
+    const remW = contentW - 6.4;
     pdf.setFillColor(255, 253, 243);
     pdf.setDrawColor(203, 213, 225);
     pdf.setLineWidth(0.25);
-    pdf.roundedRect(remBoxX, pillY, remBoxW, pillH, 0.8, 0.8, "FD");
+    pdf.roundedRect(remX, remY, remW, remBoxH, 1.0, 1.0, "FD");
 
-    const textStartY = pillY + (pillH - wrapped.lines.length * 3.1) / 2 + 1.55;
-    drawWrappedBlock(pdf, wrapped, remBoxX + 2.0, textStartY, 3.1, {
-      fontSize: 7.1,
+    const textStartY = remY + (remBoxH - wrapped.lines.length * 3.2) / 2 + 1.6;
+    drawWrappedBlock(pdf, wrapped, remX + 2.2, textStartY, 3.2, {
+      fontSize: 7.2,
       bold: true,
       font: "courier",
       color: [15, 23, 42],
       baseline: "middle",
     });
 
-    return rowH;
+    return panelH;
   };
 
-  const sanPrep = computeConditionRow(report.sanitationRemarks || "");
-  const proPrep = computeConditionRow(report.proofingRemarks || "");
-  ensureSpace(sanPrep.rowH + proPrep.rowH + 3.0);
+  const sanPrep = computeConditionPanel(report.sanitationRemarks || "");
+  const proPrep = computeConditionPanel(report.proofingRemarks || "");
+  ensureSpace(sanPrep.panelH + proPrep.panelH + 3.5);
 
-  y += drawConditionRow(
+  y += drawConditionPanel(
     y,
     "SANITATION CONDITION:",
     report.sanitation || "Good",
     sanPrep,
     [5, 150, 105],
   );
-  y += drawConditionRow(
+  y += drawConditionPanel(
     y,
     "PROOFING CONDITION:",
     report.proofing || "Good",
     proPrep,
     [79, 70, 229],
   );
-  y += 3.0;
+  y += 3.5;
 
   // ==================== 9. SECTION 6: ADVISORIES / RECOMMENDATIONS ====================
   const rawRecField: any = report.recommendations;
@@ -1893,12 +1904,10 @@ const renderServiceReportVectorPdf = async (
       fontSize: 6.7,
       bold: true,
       font: "times",
-      color: [148, 163, 184],
+      color: [237, 28, 36],
       align: "center",
     },
   );
-
-  drawSubtleWatermarkOverlay(pdf);
 
   return pdf.output("blob");
 };

@@ -24,6 +24,7 @@ export interface DuplicateMatchInfo {
   matchedDate: string;
   matchedFacility: string;
   reason: string;
+  source?: "registry" | "queue";
 }
 
 export interface ParsedPdfDraft {
@@ -36,6 +37,7 @@ export interface ParsedPdfDraft {
   confidence: ParsingConfidence;
   confidenceReasons: string[];
   duplicateMatch: DuplicateMatchInfo | null;
+  userAllowedDuplicate?: boolean;
 
   // Editable core fields
   slNo: string;
@@ -384,17 +386,19 @@ export const findDuplicateReportMatch = (
     const repSerialClean = cleanSerialForId(repTicket || repIdSerial);
     const repDate = String(rep.dateOfOperation || "").trim();
     const repFacilityNorm = cleanNormalized(rep.facilityName || "");
+    const source: "registry" | "queue" = (rep as any).__isDraftQueue ? "queue" : "registry";
 
     const serialMatches =
       hasRealSerial &&
       repSerialClean !== "IMP" &&
       repSerialClean.toLowerCase() === draftSerial.toLowerCase();
     const dateMatches = !!draftDate && !!repDate && draftDate === repDate;
+    const minFacLen = Math.min(draftFacilityNorm.length, repFacilityNorm.length);
     const facilityMatches =
       !!draftFacilityNorm &&
       !!repFacilityNorm &&
       (draftFacilityNorm === repFacilityNorm ||
-        (draftFacilityNorm.length > 5 &&
+        (minFacLen >= 5 &&
           (draftFacilityNorm.includes(repFacilityNorm) ||
             repFacilityNorm.includes(draftFacilityNorm))));
 
@@ -405,6 +409,18 @@ export const findDuplicateReportMatch = (
         matchedDate: repDate,
         matchedFacility: rep.facilityName,
         reason: "Exact match on SL. No, Date & Facility",
+        source,
+      };
+    }
+
+    if (dateMatches && facilityMatches) {
+      return {
+        matchedReportId: rep.id,
+        matchedTicketNo: repTicket || repIdSerial,
+        matchedDate: repDate,
+        matchedFacility: rep.facilityName,
+        reason: "Same Facility/Location & Operation Date",
+        source,
       };
     }
 
@@ -415,16 +431,7 @@ export const findDuplicateReportMatch = (
         matchedDate: repDate,
         matchedFacility: rep.facilityName,
         reason: dateMatches ? "Matching SL. No & Date" : "Matching SL. No & Facility",
-      };
-    }
-
-    if (dateMatches && facilityMatches) {
-      return {
-        matchedReportId: rep.id,
-        matchedTicketNo: repTicket || repIdSerial,
-        matchedDate: repDate,
-        matchedFacility: rep.facilityName,
-        reason: "Same Facility & Operation Date",
+        source,
       };
     }
   }

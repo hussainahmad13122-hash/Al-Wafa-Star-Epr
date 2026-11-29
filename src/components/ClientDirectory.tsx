@@ -68,8 +68,28 @@ interface ClientDirectoryProps {
   loggedInUser?: any;
 }
 
+const extractNumericSerialForBadge = (report: any): string => {
+  const candidates = [report?.ticketNo, report?.slNo];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const stripped = String(raw)
+      .trim()
+      .replace(/^(?:PDF|SL|TKT|REP)-?/gi, "")
+      .replace(/-AL$/i, "")
+      .trim();
+    const digitsOnly = stripped.replace(/\D/g, "");
+    if (digitsOnly) return digitsOnly;
+  }
+  const idStr = String(report?.id || "");
+  const repMatch = idStr.match(/^(?:REP|PDF|SL|TKT)-(\d+)/i);
+  if (repMatch?.[1]) return repMatch[1];
+  const anyDigits = idStr.replace(/\D/g, "");
+  if (anyDigits) return anyDigits.slice(0, 8);
+  return "0230";
+};
+
 export const generateReportHTML = (report: any, language: string) => {
-  const slNo = String(report.ticketNo || String(report.id || "").split("-")[1] || "0230");
+  const slNo = extractNumericSerialForBadge(report);
 
   const serviceCategories = [
     "Basic",
@@ -99,9 +119,10 @@ export const generateReportHTML = (report: any, language: string) => {
   ];
   const efficacyRatings = ["Residual Treatment", "Knockdown Treatment"];
 
+  const rawBillAmt = Number(report.billing?.amount || 0);
   const isFreeBilling =
     !report.billing?.amount ||
-    report.billing?.amount === 0 ||
+    rawBillAmt <= 0 ||
     String(report.billing?.amount).toLowerCase().trim() === "no charge" ||
     String(report.billing?.amount).trim() === "" ||
     String(report.billing?.amount).trim() === "No";
@@ -127,7 +148,8 @@ export const generateReportHTML = (report: any, language: string) => {
   const safeFacility = escapeHtml(facilityNameStr);
   const safeSl = escapeHtml(slNo);
   const safeDate = escapeHtml(report.dateOfOperation || report.date || "");
-  const safeContract = escapeHtml(report.contractNo || "CON-PRE-2026");
+  const contractVal = String(report.contractNo || "").trim();
+  const safeContract = escapeHtml(contractVal || "Optional");
   const safeAddress = escapeHtml(report.address || report.emirate || "DUBAI");
   const safeMobile = escapeHtml(report.mobile || "+971 50 0000000");
   const safeEmail = escapeHtml(report.email || "pestcontrol@alwafagroupuae.com");
@@ -136,12 +158,10 @@ export const generateReportHTML = (report: any, language: string) => {
   const safeSanitation = (report.sanitation || "Good").toLowerCase();
   const safeProofing = (report.proofing || "Good").toLowerCase();
   const safeSanRemarks = escapeHtml(
-    report.sanitationRemarks ||
-      (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks."),
+    report.sanitationRemarks || "No remarks.",
   );
   const safeProRemarks = escapeHtml(
-    report.proofingRemarks ||
-      (language === "bn" ? "কোন রিমার্কস বা মন্তব্য নেই।" : "No remarks."),
+    report.proofingRemarks || "No remarks.",
   );
 
   const areaItems = Array.isArray(report.areas)
@@ -156,355 +176,413 @@ export const generateReportHTML = (report: any, language: string) => {
           .filter(Boolean)
       : [];
 
+  const starWatermarkHtml = `
+        <div class="watermark-star" aria-hidden="true">
+            <svg viewBox="0 0 100 100" width="420" height="420">
+                <polygon points="50,5 64,36 98,36 71,57 81,91 50,70 19,91 29,57 2,36 36,36" fill="#ED1C24" />
+            </svg>
+        </div>`;
+
   const htmlContent = `<!DOCTYPE html>
 <html lang="${language}">
 <head>
     <meta charset="UTF-8">
     <title>${safeFacility}</title>
     <style>
-        * { box-sizing: border-box; }
+        * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            color-adjust: exact !important;
+        }
         html, body {
             margin: 0;
             padding: 12px;
-            background-color: #FFFDF3;
+            background-color: #ffffff;
             font-family: Arial, Helvetica, sans-serif;
             color: #0f172a;
             -webkit-text-size-adjust: 100%;
             text-size-adjust: 100%;
         }
 
-        .dash-print-sheet {
-            max-width: 210mm;
+        .report-wrapper {
+            width: 766px;
+            min-height: 1110px;
             margin: 0 auto 14px auto;
-            padding: 18px;
+            padding: 14px 16px;
             background-color: #FFFDF3;
             border: 2px solid #0f172a;
             border-radius: 12px;
             position: relative;
-            -webkit-box-decoration-break: clone;
-            box-decoration-break: clone;
+            box-sizing: border-box;
+            overflow: hidden;
         }
-        .dash-print-sheet:last-of-type {
+        .report-wrapper:last-of-type {
             margin-bottom: 0;
         }
 
-        .dash-watermark {
-            position: fixed;
+        .watermark-star {
+            position: absolute;
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
-            width: 130mm;
-            height: 130mm;
-            opacity: 0.045;
-            z-index: 0;
+            width: 420px;
+            height: 420px;
+            opacity: 0.06;
             pointer-events: none;
+            z-index: 0;
         }
-        .dash-watermark svg {
+        .watermark-star svg {
             width: 100%;
             height: 100%;
             display: block;
         }
 
-        .dash-section {
+        .z-content {
             position: relative;
             z-index: 10;
-            margin-bottom: 8px;
-            break-inside: avoid;
-            page-break-inside: avoid;
-        }
-        .dash-section:last-child {
-            margin-bottom: 0;
         }
 
-        .dash-card {
-            border: 1px solid #1e293b;
+        .header-box {
             background-color: #ffffff;
-        }
-
-        .dash-header-card {
             border: 1px solid #1e293b;
-            background-color: #ffffff;
-            padding: 8px 10px;
+            padding: 12px;
+            margin-bottom: 14px;
+            position: relative;
+            z-index: 10;
         }
-        .dash-header-top {
+        .header-top-row {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            gap: 10px;
-            padding-bottom: 6px;
             border-bottom: 1px solid #cbd5e1;
+            padding-bottom: 8px;
         }
-        .dash-meta-col {
+        .meta-col {
             display: flex;
             flex-direction: column;
             gap: 4px;
-            min-width: 145px;
         }
-        .dash-meta-row {
+        .meta-row {
             display: flex;
             align-items: center;
-            gap: 5px;
-            font-size: 9.5px;
+            gap: 6px;
         }
-        .dash-meta-lbl {
-            color: #64748b;
-            font-weight: 700;
-            width: 48px;
+        .meta-label {
+            width: 54px;
             flex-shrink: 0;
+            font-size: 10.5px;
+            color: #64748b;
+            font-weight: 600;
         }
-        .dash-sl-pill {
-            padding: 1.5px 8px;
-            background-color: #fefce8;
-            border: 1px solid #fca5a5;
-            color: #dc2626;
-            font-weight: 900;
+        .meta-value-sl {
+            width: 112px;
+            min-width: 112px;
+            border-radius: 4px;
             font-family: "Courier New", monospace;
-            border-radius: 4px;
-            min-width: 58px;
             text-align: center;
+            font-size: 10.5px;
+            padding: 2px 6px;
+            color: #dc2626;
+            font-weight: 700;
+            border: 1px solid #fca5a5;
+            background-color: #fefce8;
         }
-        .dash-meta-box {
-            padding: 1.5px 6px;
-            border: 1px solid #cbd5e1;
+        .meta-value-box {
+            width: 112px;
+            min-width: 112px;
             border-radius: 4px;
-            background-color: #ffffff;
+            font-family: "Courier New", monospace;
+            text-align: center;
+            font-size: 10.5px;
+            padding: 2px 6px;
             color: #0f172a;
             font-weight: 700;
-            font-family: "Courier New", monospace;
-            font-size: 9.5px;
-            min-width: 96px;
-            text-align: center;
+            border: 1px solid #cbd5e1;
+            background-color: #ffffff;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
-        .dash-brand-col {
+        .brand-block {
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 8px;
-            text-align: left;
+            gap: 10px;
         }
-        .dash-brand-ar {
+        .brand-ar {
             font-family: Georgia, serif;
-            font-size: 12px;
-            font-weight: 800;
+            font-size: 13px;
+            font-weight: 700;
             color: #020617;
             line-height: 1.15;
         }
-        .dash-brand-en-row {
+        .brand-en-line {
             display: flex;
-            align-items: center;
+            align-items: baseline;
             gap: 5px;
             margin-top: 1px;
         }
-        .dash-brand-main {
+        .brand-main {
             font-family: "Courier New", monospace;
-            font-size: 11px;
+            font-size: 12px;
             font-weight: 900;
             color: #ED1C24;
-            letter-spacing: -0.3px;
         }
-        .dash-brand-sub {
-            font-size: 9.5px;
-            font-weight: 800;
+        .brand-sub {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 10px;
+            font-weight: 700;
             color: #ED1C24;
         }
-        .dash-division-pill {
+        .division-pill {
             display: inline-block;
             margin-top: 3px;
-            padding: 2px 10px;
             background-color: #0f172a;
             color: #facc15;
-            border: 1px solid #334155;
-            border-radius: 999px;
             font-family: "Courier New", monospace;
-            font-size: 7.5px;
+            font-size: 8.5px;
             font-weight: 800;
-            letter-spacing: 0.8px;
             text-transform: uppercase;
-            line-height: 1.1;
+            letter-spacing: 0.06em;
+            border-radius: 9999px;
+            padding: 2px 10px;
         }
-        .dash-title-banner {
+        .title-strip {
+            width: 100%;
             background-color: #0f172a;
             color: #ffffff;
-            text-align: center;
             font-family: Georgia, serif;
-            font-weight: 900;
-            letter-spacing: 1.2px;
-            font-size: 11px;
-            padding: 3.5px 0;
+            font-weight: 700;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            padding: 5px 0;
             margin-top: 6px;
+            text-align: center;
         }
 
-        .dash-two-col-table {
+        .card-box {
+            background-color: #ffffff;
+            border: 1px solid #1e293b;
+            margin-bottom: 14px;
+            position: relative;
+            z-index: 10;
+        }
+        .card-box-last {
+            margin-bottom: 0;
+        }
+
+        .split-table {
             width: 100%;
             border-collapse: collapse;
             table-layout: fixed;
         }
-        .dash-two-col-table td {
+        .split-table td {
             vertical-align: top;
-            padding: 7px 9px;
-            border: none;
+            padding: 10px 12px;
         }
-        .dash-two-col-table td + td {
+        .split-table td + td {
             border-left: 1px solid #1e293b;
         }
 
-        .dash-kv-row {
+        .kv-row {
             display: flex;
             align-items: flex-start;
-            gap: 4px;
-            font-size: 9.5px;
+            gap: 6px;
+            font-size: 10px;
+            line-height: 1.35;
             margin-bottom: 4px;
-            line-height: 1.3;
         }
-        .dash-kv-row:last-child {
+        .kv-row:last-child {
             margin-bottom: 0;
         }
-        .dash-kv-lbl {
+        .kv-label {
+            min-width: 104px;
+            flex-shrink: 0;
             font-weight: 800;
             color: #64748b;
             text-transform: uppercase;
-            min-width: 102px;
-            flex-shrink: 0;
-            font-size: 8.8px;
+            font-size: 9px;
         }
-        .dash-kv-val {
-            font-weight: 900;
+        .kv-val {
+            font-weight: 800;
             color: #0f172a;
             word-break: break-word;
         }
 
-        .dash-box-heading {
+        .dashed-heading {
             font-size: 9.5px;
-            font-weight: 900;
+            font-weight: 800;
             color: #0f172a;
             text-transform: uppercase;
-            letter-spacing: 0.4px;
+            letter-spacing: 0.04em;
             border-bottom: 1px dashed #cbd5e1;
-            padding-bottom: 3px;
-            margin-bottom: 6px;
+            padding-bottom: 4px;
+            margin-bottom: 8px;
         }
 
-        .dash-chk-row {
+        .chk-item {
             display: flex;
             align-items: center;
             gap: 5px;
-            font-size: 9px;
+            font-size: 9.5px;
             font-weight: 700;
             color: #1e293b;
         }
-        .dash-chk-box {
-            width: 13px;
-            height: 13px;
+        .chk-square {
+            width: 15px;
+            height: 15px;
             border: 1px solid #cbd5e1;
-            border-radius: 2px;
+            border-radius: 3px;
             background-color: #ffffff;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            font-size: 9px;
+            font-size: 10px;
             font-weight: 900;
             line-height: 1;
             flex-shrink: 0;
         }
-        .dash-chk-box.on-em {
-            border-color: #1e293b;
+        .chk-em {
             background-color: #ecfdf5;
-            color: #022c22;
-        }
-        .dash-chk-box.on-in {
             border-color: #1e293b;
+            color: #064e3b;
+        }
+        .chk-in {
             background-color: #eef2ff;
+            border-color: #1e293b;
             color: #312e81;
         }
-        .dash-chk-box.on-rs {
-            border-color: #1e293b;
+        .chk-rs {
             background-color: #fff1f2;
+            border-color: #1e293b;
             color: #881337;
         }
 
-        .dash-areas-inner {
-            margin-top: 4px;
-            padding: 7px 9px;
+        .covered-mono-box {
             background-color: #FFFDF9;
             border: 1px solid #cbd5e1;
             border-radius: 4px;
-            font-family: Arial, Helvetica, sans-serif;
-            font-size: 9px;
+            padding: 12px 14px;
+            font-family: "Courier New", monospace;
+            font-size: 9.5px;
             font-weight: 700;
             color: #1e293b;
-            line-height: 1.35;
+            line-height: 1.55;
         }
 
-        .dash-safe-pill {
-            margin-top: 6px;
-            padding: 3px 6px;
+        .safe-pill {
+            margin-top: 8px;
+            padding: 4px 8px;
             background-color: #f8fafc;
             border: 1px solid #e2e8f0;
             border-radius: 4px;
-            font-size: 8px;
+            font-size: 8.5px;
             font-weight: 700;
             color: #64748b;
             display: flex;
             align-items: center;
-            gap: 4px;
+            gap: 5px;
         }
 
-        .dash-matrix-table {
+        .infest-table,
+        .chem-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 9.5px;
         }
-        .dash-matrix-table thead th {
+        .infest-table thead th,
+        .chem-table thead th {
             background-color: #0f172a;
             color: #ffffff;
             text-transform: uppercase;
-            font-size: 7.5px;
+            font-size: 8px;
             font-weight: 800;
-            letter-spacing: 0.5px;
-            padding: 5px 6px;
+            letter-spacing: 0.05em;
+            padding: 6px 8px;
             border: 1px solid #1e293b;
         }
-        .dash-matrix-table tbody td {
-            padding: 4.5px 6px;
-            border: 1px solid #e2e8f0;
+        .infest-table tbody td,
+        .chem-table tbody td {
             background-color: #ffffff;
             color: #0f172a;
+            border: 1px solid #cbd5e1;
+            padding: 6px 8px;
+            font-size: 9.5px;
             vertical-align: middle;
         }
+        .infest-check {
+            width: 19px;
+            height: 19px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            background-color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            font-weight: 900;
+            margin: 0 auto;
+        }
+        .infest-check.checked {
+            background-color: #eef2ff;
+            border-color: #1e293b;
+            color: #312e81;
+        }
 
-        .dash-rounded-card {
+        /* Page 2 exact cards */
+        .slate-section-card {
             background-color: #f8fafc;
             border: 1px solid #1e293b;
-            border-radius: 8px;
-            padding: 8px 10px;
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 16px;
+            position: relative;
+            z-index: 10;
         }
-        .dash-indigo-title {
-            font-size: 9px;
-            font-weight: 800;
+        .indigo-dashed-heading {
             color: #4338ca;
-            text-transform: uppercase;
-            letter-spacing: 0.7px;
             font-family: "Courier New", monospace;
-            padding-bottom: 4px;
-            margin-bottom: 6px;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
             border-bottom: 1px dashed #cbd5e1;
+            padding-bottom: 5px;
+            margin-bottom: 10px;
         }
 
-        .dash-cond-row {
-            padding: 6px 9px;
+        .cond-panel {
+            background-color: #FFFDF9;
+            padding: 10px 12px;
+        }
+        .cond-panel-top {
+            border-bottom: 1px solid #1e293b;
+        }
+        .cond-header-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 10px;
-            background-color: #FFFDF9;
+            margin-bottom: 6px;
         }
-        .dash-cond-row + .dash-cond-row {
-            border-top: 1px solid #1e293b;
+        .cond-title {
+            font-size: 9.5px;
+            font-weight: 800;
+            color: #0f172a;
+            text-transform: uppercase;
         }
-        .dash-radio-circle {
-            width: 11px;
-            height: 11px;
-            border-radius: 999px;
+        .cond-radios {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            font-size: 9.5px;
+            font-weight: 700;
+        }
+        .radio-circle {
+            width: 12px;
+            height: 12px;
+            border-radius: 9999px;
             border: 1px solid #94a3b8;
             background-color: #ffffff;
             display: inline-flex;
@@ -512,195 +590,219 @@ export const generateReportHTML = (report: any, language: string) => {
             justify-content: center;
             flex-shrink: 0;
         }
-        .dash-radio-dot-em {
-            width: 6px;
-            height: 6px;
-            border-radius: 999px;
+        .radio-dot-em {
+            width: 7px;
+            height: 7px;
+            border-radius: 9999px;
             background-color: #059669;
         }
-        .dash-radio-dot-in {
-            width: 6px;
-            height: 6px;
-            border-radius: 999px;
+        .radio-dot-in {
+            width: 7px;
+            height: 7px;
+            border-radius: 9999px;
             background-color: #4f46e5;
         }
-        .dash-remarks-pill {
-            flex: 1;
-            min-width: 0;
+        .cond-remarks-box {
             background-color: #FFFDF3;
             border: 1px solid #cbd5e1;
-            color: #0f172a;
-            font-weight: 700;
             border-radius: 4px;
-            padding: 3px 7px;
-            font-size: 9px;
-            min-height: 20px;
-            display: flex;
-            align-items: center;
+            padding: 5px 8px;
+            font-family: "Courier New", monospace;
+            font-size: 9.5px;
+            font-weight: 700;
+            color: #0f172a;
         }
 
-        .dash-sig-section {
-            padding-top: 8px;
-            border-top: 1px solid #94a3b8;
-        }
-        .dash-sig-box {
-            height: 54px;
-            border: 1px dashed #cbd5e1;
-            border-radius: 6px;
+        .advisories-inner-card {
             background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 10px;
+            line-height: 1.5;
+            color: #1e293b;
+            font-weight: 500;
+        }
+
+        .sig-block {
+            border-top: 1px solid #94a3b8;
+            padding-top: 14px;
+            position: relative;
+            z-index: 10;
+        }
+        .sig-heading {
+            text-align: center;
+            color: #4338ca;
+            font-family: "Courier New", monospace;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 10px;
+        }
+        .sig-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+            text-align: center;
+        }
+        .sig-box {
+            height: 80px;
+            background-color: #ffffff;
+            border: 1px dashed #cbd5e1;
+            border-radius: 8px;
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 4px;
+            padding: 6px;
         }
-        .dash-sig-box img {
-            max-height: 46px;
+        .sig-box img {
+            max-height: 64px;
             max-width: 100%;
             object-fit: contain;
         }
 
-        .dash-footer {
+        .footer-letterhead {
             border-top: 1px solid #cbd5e1;
-            padding-top: 6px;
+            padding-top: 12px;
+            margin-top: 16px;
             text-align: center;
-            font-size: 8px;
             font-family: Georgia, serif;
+            font-size: 8.5px;
             font-weight: 700;
-            color: #64748b;
-            line-height: 1.35;
+            color: #94a3b8;
+            line-height: 1.45;
+            position: relative;
+            z-index: 10;
         }
 
         @media print {
             @page {
                 size: A4 portrait;
-                margin: 7mm 8mm;
-            }
-            * {
-                -webkit-print-color-adjust: exact !important;
-                print-color-adjust: exact !important;
-                color-adjust: exact !important;
+                margin: 6mm 8mm;
             }
             html, body {
                 margin: 0 !important;
                 padding: 0 !important;
-                background-color: #FFFDF3 !important;
+                background-color: #ffffff !important;
             }
-            .dash-print-sheet {
+            .report-wrapper {
                 width: 100% !important;
-                max-width: 100% !important;
+                min-height: 254mm !important;
                 margin: 0 !important;
-                padding: 4.5mm 5.5mm !important;
+                padding: 12px 14px !important;
                 background-color: #FFFDF3 !important;
                 border: 2px solid #0f172a !important;
                 border-radius: 12px !important;
-                -webkit-box-decoration-break: clone !important;
-                box-decoration-break: clone !important;
+                page-break-after: always !important;
+                break-after: page !important;
             }
-            .dash-section {
-                margin-bottom: 6px !important;
-                break-inside: avoid !important;
-                page-break-inside: avoid !important;
+            .report-wrapper:last-of-type {
+                page-break-after: avoid !important;
+                break-after: avoid !important;
             }
-            .dash-matrix-table thead {
-                display: table-header-group !important;
+            .header-box,
+            .card-box {
+                margin-bottom: 10px !important;
             }
-            .dash-matrix-table tr {
-                break-inside: avoid !important;
-                page-break-inside: avoid !important;
+            .card-box-last {
+                margin-bottom: 0 !important;
+            }
+            .covered-mono-box {
+                padding: 9px 12px !important;
+                line-height: 1.42 !important;
             }
         }
     </style>
 </head>
 <body>
-    <div class="dash-print-sheet">
-        <!-- Subtle Star Watermark -->
-        <div class="dash-watermark">
-            <svg viewBox="0 0 100 100"><polygon points="50,5 64,36 98,36 71,57 81,91 50,70 19,91 29,57 2,36 36,36" fill="#ED1C24" /></svg>
-        </div>
+    <!-- ==================== PAGE 1 ==================== -->
+    <div class="report-wrapper">
+        ${starWatermarkHtml}
 
-        <!-- 1. PAPER HEADER BLOCK -->
-        <div class="dash-section dash-header-card">
-            <div class="dash-header-top">
-                <div class="dash-meta-col">
-                    <div class="dash-meta-row">
-                        <span class="dash-meta-lbl" style="font-family: 'Courier New', monospace;">SL. No</span>
-                        <span class="dash-sl-pill">${safeSl}</span>
+        <!-- Header Box -->
+        <div class="header-box">
+            <div class="header-top-row">
+                <div class="meta-col">
+                    <div class="meta-row">
+                        <span class="meta-label">SL. No</span>
+                        <span class="meta-value-sl">${safeSl}</span>
                     </div>
-                    <div class="dash-meta-row">
-                        <span class="dash-meta-lbl">Date:</span>
-                        <span class="dash-meta-box">${safeDate || "—"}</span>
+                    <div class="meta-row">
+                        <span class="meta-label">Date:</span>
+                        <span class="meta-value-box">${safeDate || "—"}</span>
                     </div>
-                    <div class="dash-meta-row">
-                        <span class="dash-meta-lbl">Contract:</span>
-                        <span class="dash-meta-box">${safeContract}</span>
+                    <div class="meta-row">
+                        <span class="meta-label">Contract:</span>
+                        <span class="meta-value-box">${safeContract}</span>
                     </div>
                 </div>
 
-                <div class="dash-brand-col">
-                    <svg viewBox="0 0 100 100" style="width: 24px; height: 24px; flex-shrink: 0;">
+                <div class="brand-block">
+                    <svg viewBox="0 0 100 100" style="width: 26px; height: 26px; flex-shrink: 0;">
                         <polygon points="50,5 64,36 98,36 71,57 81,91 50,70 19,91 29,57 2,36 36,36" fill="#ED1C24" />
                     </svg>
                     <div>
-                        <div class="dash-brand-ar">نجمة الوفاء</div>
-                        <div class="dash-brand-en-row">
-                            <span class="dash-brand-main">AL WAFA STAR</span>
-                            <span class="dash-brand-sub">Pest Control Services</span>
+                        <div class="brand-ar">نجمة الوفاء</div>
+                        <div class="brand-en-line">
+                            <span class="brand-main">AL WAFA STAR</span>
+                            <span class="brand-sub">Pest Control Services</span>
                         </div>
                         <div>
-                            <span class="dash-division-pill">Pest Control Division</span>
+                            <span class="division-pill">PEST CONTROL DIVISION</span>
                         </div>
                     </div>
                 </div>
 
-                <div style="width: 110px; flex-shrink: 0;"></div>
+                <div style="width: 120px; flex-shrink: 0;"></div>
             </div>
 
-            <div class="dash-title-banner">TREATMENT REPORT</div>
+            <div class="title-strip">TREATMENT REPORT</div>
         </div>
 
-        <!-- 2. CLIENT & DETAILS SECTION -->
-        <div class="dash-section dash-card">
-            <table class="dash-two-col-table">
+        <!-- Client & Time Box -->
+        <div class="card-box">
+            <table class="split-table">
                 <tr>
                     <td style="width: 50%;">
-                        <div class="dash-kv-row">
-                            <span class="dash-kv-lbl">CLIENT NAME:</span>
-                            <span class="dash-kv-val" style="text-transform: uppercase;">${safeFacility}</span>
+                        <div class="kv-row">
+                            <span class="kv-label">CLIENT NAME:</span>
+                            <span class="kv-val" style="text-transform: uppercase;">${safeFacility}</span>
                         </div>
-                        <div class="dash-kv-row">
-                            <span class="dash-kv-lbl">CONTACT NO. (OPT):</span>
-                            <span class="dash-kv-val" style="font-weight: 700; color: #1e293b;">${safeMobile}</span>
+                        <div class="kv-row">
+                            <span class="kv-label">CONTACT NO. (OPT):</span>
+                            <span class="kv-val">${safeMobile}</span>
                         </div>
-                        <div class="dash-kv-row">
-                            <span class="dash-kv-lbl">TIME START:</span>
-                            <span class="dash-kv-val" style="font-weight: 700; color: #1e293b; text-transform: uppercase;">${safeStart}</span>
+                        <div class="kv-row">
+                            <span class="kv-label">TIME START:</span>
+                            <span class="kv-val" style="text-transform: uppercase;">${safeStart}</span>
                         </div>
                     </td>
                     <td style="width: 50%;">
-                        <div class="dash-kv-row">
-                            <span class="dash-kv-lbl" style="min-width: 82px;">ADDRESS:</span>
-                            <span class="dash-kv-val" style="font-weight: 700; text-transform: uppercase;">${safeAddress}</span>
+                        <div class="kv-row">
+                            <span class="kv-label" style="min-width: 82px;">ADDRESS:</span>
+                            <span class="kv-val" style="text-transform: uppercase;">${safeAddress}</span>
                         </div>
-                        <div class="dash-kv-row">
-                            <span class="dash-kv-lbl" style="min-width: 82px;">EMAIL (OPT):</span>
-                            <span class="dash-kv-val" style="font-weight: 700; color: #1e293b; word-break: break-all;">${safeEmail}</span>
+                        <div class="kv-row">
+                            <span class="kv-label" style="min-width: 82px;">EMAIL (OPT):</span>
+                            <span class="kv-val" style="word-break: break-all;">${safeEmail}</span>
                         </div>
-                        <div class="dash-kv-row">
-                            <span class="dash-kv-lbl" style="min-width: 82px;">TIME END:</span>
-                            <span class="dash-kv-val" style="font-weight: 700; text-transform: uppercase;">${safeEnd}</span>
+                        <div class="kv-row">
+                            <span class="kv-label" style="min-width: 82px;">TIME END:</span>
+                            <span class="kv-val" style="text-transform: uppercase;">${safeEnd}</span>
                         </div>
                     </td>
                 </tr>
             </table>
         </div>
 
-        <!-- 3. SERVICE CHECKLISTS & TREATMENT SCOPE -->
-        <div class="dash-section dash-card">
-            <table class="dash-two-col-table">
+        <!-- Service Checklists & Treatment Scope Box -->
+        <div class="card-box">
+            <table class="split-table">
                 <tr>
-                    <td style="width: 52%;">
-                        <div class="dash-box-heading">SERVICE CHECKLISTS:</div>
-                        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 4px;">
+                    <td style="width: 50%;">
+                        <div class="dashed-heading">SERVICE CHECKLISTS:</div>
+                        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 4px;">
                             ${serviceCategories
                               .map((item) => {
                                 const isChecked =
@@ -716,17 +818,17 @@ export const generateReportHTML = (report: any, language: string) => {
                                       typeof m === "string" &&
                                       m.toLowerCase() === item.toLowerCase(),
                                   );
-                                return `<div class="dash-chk-row">
-                                    <span class="dash-chk-box ${isChecked ? "on-em" : ""}">${isChecked ? "✔" : ""}</span>
+                                return `<div class="chk-item">
+                                    <span class="chk-square ${isChecked ? "chk-em" : ""}">${isChecked ? "✔" : ""}</span>
                                     <span style="white-space: nowrap;">${item}</span>
                                 </div>`;
                               })
                               .join("")}
                         </div>
                     </td>
-                    <td style="width: 48%;">
-                        <div class="dash-box-heading">TREATMENT SCOPE (ABBR):</div>
-                        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 6px;">
+                    <td style="width: 50%;">
+                        <div class="dashed-heading">TREATMENT SCOPE (ABBR):</div>
+                        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 6px;">
                             ${treatmentScopes
                               .map((item) => {
                                 const isChecked = report.categories?.some((c: any) => {
@@ -738,8 +840,8 @@ export const generateReportHTML = (report: any, language: string) => {
                                     lc.startsWith(item.toLowerCase() + " ")
                                   );
                                 });
-                                return `<div class="dash-chk-row">
-                                    <span class="dash-chk-box ${isChecked ? "on-in" : ""}">${isChecked ? "✔" : ""}</span>
+                                return `<div class="chk-item">
+                                    <span class="chk-square ${isChecked ? "chk-in" : ""}">${isChecked ? "✔" : ""}</span>
                                     <span style="white-space: nowrap;">${item}</span>
                                 </div>`;
                               })
@@ -750,35 +852,29 @@ export const generateReportHTML = (report: any, language: string) => {
             </table>
         </div>
 
-        <!-- 4. COVERED AREA DETAILS & FINDINGS -->
-        <div class="dash-section dash-card" style="padding: 7px 9px;">
-            <div class="dash-box-heading">COVERED AREA DETAILS &amp; FINDINGS:</div>
+        <!-- Covered Area Details & Findings Box -->
+        <div class="card-box" style="padding: 12px;">
+            <div class="dashed-heading">COVERED AREA DETAILS &amp; FINDINGS:</div>
             ${
               areaItems.length > 0
-                ? `<div class="dash-areas-inner">
-                    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 10px;">
-                        ${areaItems
-                          .map((line: string) => {
-                            const spanFull =
-                              line.length > 34 ? "grid-column: 1 / -1;" : "";
-                            return `<div style="${spanFull} word-break: break-word;">• ${escapeHtml(line)}</div>`;
-                          })
-                          .join("")}
-                    </div>
+                ? `<div class="covered-mono-box">
+                    ${areaItems
+                      .map((line: string) => `<div>• ${escapeHtml(line)}</div>`)
+                      .join("")}
                 </div>`
-                : `<div style="color: #94a3b8; font-style: italic; font-size: 9px; padding: 3px 0;">
+                : `<div class="covered-mono-box" style="color: #94a3b8; font-style: italic;">
                     ${language === "bn" ? "কোন কাভারেজ এরিয়া বিবরণী যুক্ত করা নাই।" : "No covered area details logged."}
                 </div>`
             }
         </div>
 
-        <!-- 5. METHOD OF APPLICATION / TREATMENT / EFFICACY -->
-        <div class="dash-section dash-card">
-            <table class="dash-two-col-table">
+        <!-- Methods & Efficacy Box -->
+        <div class="card-box">
+            <table class="split-table">
                 <tr>
-                    <td style="width: 34%;">
-                        <div class="dash-box-heading">METHOD OF APPLICATION:</div>
-                        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 6px;">
+                    <td style="width: 33.33%;">
+                        <div class="dashed-heading">METHOD OF APPLICATION:</div>
+                        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px;">
                             ${appMethods
                               .map((item) => {
                                 const isChecked = report.methods?.some(
@@ -787,17 +883,17 @@ export const generateReportHTML = (report: any, language: string) => {
                                     typeof m === "string" &&
                                     m.toLowerCase() === item.toLowerCase(),
                                 );
-                                return `<div class="dash-chk-row" style="font-size: 8.5px;">
-                                    <span class="dash-chk-box ${isChecked ? "on-em" : ""}" style="width:12px; height:12px; font-size:8px;">${isChecked ? "✔" : ""}</span>
+                                return `<div class="chk-item" style="font-size: 9px;">
+                                    <span class="chk-square ${isChecked ? "chk-em" : ""}">${isChecked ? "✔" : ""}</span>
                                     <span style="white-space: nowrap;">${item}</span>
                                 </div>`;
                               })
                               .join("")}
                         </div>
                     </td>
-                    <td style="width: 33%;">
-                        <div class="dash-box-heading">METHOD OF TREATMENT:</div>
-                        <div style="display: flex; flex-direction: column; gap: 4px;">
+                    <td style="width: 33.33%;">
+                        <div class="dashed-heading">METHOD OF TREATMENT:</div>
+                        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px;">
                             ${treatMethods
                               .map((item) => {
                                 const isChecked = report.methods?.some(
@@ -806,19 +902,19 @@ export const generateReportHTML = (report: any, language: string) => {
                                     typeof m === "string" &&
                                     m.toLowerCase() === item.toLowerCase(),
                                 );
-                                return `<div class="dash-chk-row" style="font-size: 8.5px;">
-                                    <span class="dash-chk-box ${isChecked ? "on-in" : ""}" style="width:12px; height:12px; font-size:8px;">${isChecked ? "✔" : ""}</span>
+                                return `<div class="chk-item" style="font-size: 9px;">
+                                    <span class="chk-square ${isChecked ? "chk-in" : ""}">${isChecked ? "✔" : ""}</span>
                                     <span style="white-space: nowrap;">${item}</span>
                                 </div>`;
                               })
                               .join("")}
                         </div>
                     </td>
-                    <td style="width: 33%;">
-                        <div style="display: flex; flex-direction: column; justify-content: space-between; min-height: 70px;">
+                    <td style="width: 33.34%;">
+                        <div style="display: flex; flex-direction: column; justify-content: space-between; min-height: 82px;">
                             <div>
-                                <div class="dash-box-heading">EFFECTIVENESS / EFFICACY:</div>
-                                <div style="display: flex; flex-direction: column; gap: 4px;">
+                                <div class="dashed-heading">EFFECTIVENESS / EFFICACY:</div>
+                                <div style="display: flex; flex-direction: column; gap: 5px;">
                                     ${efficacyRatings
                                       .map((item) => {
                                         const isChecked = report.methods?.some(
@@ -827,17 +923,17 @@ export const generateReportHTML = (report: any, language: string) => {
                                             typeof m === "string" &&
                                             m.toLowerCase() === item.toLowerCase(),
                                         );
-                                        return `<div class="dash-chk-row" style="font-size: 8.5px;">
-                                            <span class="dash-chk-box ${isChecked ? "on-rs" : ""}" style="width:12px; height:12px; font-size:8px;">${isChecked ? "✔" : ""}</span>
+                                        return `<div class="chk-item" style="font-size: 9px;">
+                                            <span class="chk-square ${isChecked ? "chk-rs" : ""}">${isChecked ? "✔" : ""}</span>
                                             <span style="white-space: nowrap;">${item}</span>
                                         </div>`;
                                       })
                                       .join("")}
                                 </div>
                             </div>
-                            <div class="dash-safe-pill">
+                            <div class="safe-pill">
                                 <span>🎫</span>
-                                <span>${language === "bn" ? "যাচাইকৃত নিরাপদ ফর্মূলা মানসমূহ" : "Verified safe formula values"}</span>
+                                <span>Verified safe formula values</span>
                             </div>
                         </div>
                     </td>
@@ -845,10 +941,10 @@ export const generateReportHTML = (report: any, language: string) => {
             </table>
         </div>
 
-        <!-- 6. SECTION 4: INFESTATION MONITORING TABLE (fills Page 1 first!) -->
-        <div class="dash-section dash-card" style="padding: 7px 9px;">
-            <div class="dash-box-heading">4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:</div>
-            <table class="dash-matrix-table">
+        <!-- Section 4 Card (Last block on Page 1) -->
+        <div class="card-box card-box-last" style="padding: 12px;">
+            <div class="dashed-heading">4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:</div>
+            <table class="infest-table">
                 <thead>
                     <tr>
                         <th style="width: 34%; text-align: left;">PEST TYPE / SPECIES</th>
@@ -873,21 +969,21 @@ export const generateReportHTML = (report: any, language: string) => {
                                 .trim()
                                 .toLowerCase();
                               return `<tr>
-                                <td style="font-weight: 800; text-transform: uppercase; font-size: 9px;">${pestName}</td>
+                                <td style="font-weight: 800; text-transform: uppercase;">${pestName}</td>
                                 ${["none", "low", "medium", "high"]
                                   .map((lvl) => {
                                     const isSel = currentLevel === lvl;
                                     return `<td style="text-align: center;">
-                                      <span class="dash-chk-box ${isSel ? "on-in" : ""}" style="width: 14px; height: 14px; margin: 0 auto;">${isSel ? "✔" : ""}</span>
+                                      <span class="infest-check ${isSel ? "checked" : ""}">${isSel ? "✔" : ""}</span>
                                     </td>`;
                                   })
                                   .join("")}
-                                <td style="font-weight: 700; text-transform: uppercase; font-size: 8.5px; color: #1e293b;">${findingsLocation}</td>
+                                <td style="font-weight: 700; text-transform: uppercase; color: #1e293b;">${findingsLocation}</td>
                               </tr>`;
                             })
                             .join("")
                         : `<tr>
-                            <td colspan="6" style="text-align: center; font-style: italic; color: #94a3b8; padding: 7px;">
+                            <td colspan="6" style="text-align: center; font-style: italic; color: #94a3b8; padding: 8px;">
                                 ${language === "bn" ? "কোন প্রকার উপদ্রব সনাক্ত করা যায়নি।" : "No pest infestation incidence parameters recorded."}
                             </td>
                           </tr>`
@@ -895,18 +991,23 @@ export const generateReportHTML = (report: any, language: string) => {
                 </tbody>
             </table>
         </div>
+    </div>
 
-        <!-- 7. SECTION 5: CHEMICAL DOSAGES & DILUTION -->
-        <div class="dash-section dash-rounded-card">
-            <div class="dash-indigo-title">
-                ${language === "bn" ? "৫. ব্যবহৃত কেমিক্যাল ও ডোজ জাবদা" : "5. CHEMICAL DOSAGES &amp; DILUTION DOSES REGISTERED"}
+    <!-- ==================== PAGE 2 ==================== -->
+    <div class="report-wrapper">
+        ${starWatermarkHtml}
+
+        <!-- Section 5 Card -->
+        <div class="slate-section-card">
+            <div class="indigo-dashed-heading">
+                5. CHEMICAL DOSAGES &amp; DILUTION DOSES REGISTERED
             </div>
-            <table class="dash-matrix-table">
+            <table class="chem-table" style="font-family: 'Courier New', monospace;">
                 <thead>
                     <tr>
-                        <th style="width: 50%; text-align: left;">CHEMICAL NAME</th>
+                        <th style="width: 45%; text-align: left;">CHEMICAL NAME</th>
                         <th style="width: 30%; text-align: left;">DILUTION RATE</th>
-                        <th style="width: 20%; text-align: left;">QTY SPEC</th>
+                        <th style="width: 25%; text-align: left;">QTY SPEC</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -915,14 +1016,14 @@ export const generateReportHTML = (report: any, language: string) => {
                         ? report.chemicals
                             .map(
                               (chem: any) => `<tr>
-                                <td style="font-weight: 800; text-transform: uppercase; font-size: 9px;">${escapeHtml(chem.name)}</td>
+                                <td style="font-weight: 800; text-transform: uppercase;">${escapeHtml(chem.name)}</td>
                                 <td style="color: #334155; font-weight: 700;">${escapeHtml(chem.dilution || "10ml / 1 L")}</td>
                                 <td style="font-weight: 800; color: #0f172a;">${escapeHtml(chem.used || "100 ML")}</td>
                               </tr>`,
                             )
                             .join("")
                         : `<tr>
-                            <td colspan="3" style="text-align: center; font-style: italic; color: #94a3b8; padding: 7px;">
+                            <td colspan="3" style="text-align: center; font-style: italic; color: #94a3b8; padding: 8px;">
                                 ${language === "bn" ? "কোন প্রকার কেমিক্যাল উপাদান ব্যবহার করার প্রয়োজন হয়নি।" : "No chemical material usage parameters recorded for this schedule service."}
                             </td>
                           </tr>`
@@ -931,79 +1032,57 @@ export const generateReportHTML = (report: any, language: string) => {
             </table>
         </div>
 
-        <!-- 8. SANITATION & PROOFING CONDITIONS -->
-        <div class="dash-section dash-card">
-            <div class="dash-cond-row">
-                <div style="min-width: 112px; font-size: 9px; font-weight: 800; color: #0f172a; text-transform: uppercase;">
-                    ${language === "bn" ? "স্যানিটেশন কন্ডিশন:" : "SANITATION CONDITION:"}
+        <!-- Sanitation & Proofing Card -->
+        <div class="card-box" style="background-color: #FFFDF9; margin-bottom: 16px;">
+            <div class="cond-panel cond-panel-top">
+                <div class="cond-header-row">
+                    <span class="cond-title">SANITATION CONDITION:</span>
+                    <div class="cond-radios">
+                        ${(["poor", "satisfactory", "good"] as const)
+                          .map((opt) => {
+                            const isSel = safeSanitation === opt;
+                            const label = opt.charAt(0).toUpperCase() + opt.slice(1);
+                            return `<div style="display: flex; align-items: center; gap: 5px; color: ${isSel ? "#0f172a" : "#64748b"};">
+                                <span class="radio-circle">${isSel ? '<span class="radio-dot-em"></span>' : ""}</span>
+                                <span>${label}</span>
+                            </div>`;
+                          })
+                          .join("")}
+                    </div>
                 </div>
-                <div style="display: flex; align-items: center; gap: 10px; font-size: 8.8px; font-weight: 700; flex-shrink: 0;">
-                    ${(["poor", "satisfactory", "good"] as const)
-                      .map((opt) => {
-                        const isSel = safeSanitation === opt;
-                        const label =
-                          opt === "good"
-                            ? language === "bn"
-                              ? "ভালো"
-                              : "Good"
-                            : opt === "satisfactory"
-                              ? language === "bn"
-                                ? "সন্তোষজনক"
-                                : "Satisfactory"
-                              : language === "bn"
-                                ? "খারাপ"
-                                : "Poor";
-                        return `<div style="display: flex; align-items: center; gap: 4px; color: ${isSel ? "#0f172a" : "#64748b"}; font-weight: ${isSel ? "800" : "700"};">
-                            <span class="dash-radio-circle">${isSel ? '<span class="dash-radio-dot-em"></span>' : ""}</span>
-                            <span>${label}</span>
-                        </div>`;
-                      })
-                      .join("")}
-                </div>
-                <div class="dash-remarks-pill">${safeSanRemarks}</div>
+                <div class="cond-remarks-box">${safeSanRemarks}</div>
             </div>
 
-            <div class="dash-cond-row">
-                <div style="min-width: 112px; font-size: 9px; font-weight: 800; color: #0f172a; text-transform: uppercase;">
-                    ${language === "bn" ? "প্রুফিং কন্ডিশন:" : "PROOFING CONDITION:"}
+            <div class="cond-panel">
+                <div class="cond-header-row">
+                    <span class="cond-title">PROOFING CONDITION:</span>
+                    <div class="cond-radios">
+                        ${(["poor", "satisfactory", "good"] as const)
+                          .map((opt) => {
+                            const isSel = safeProofing === opt;
+                            const label = opt.charAt(0).toUpperCase() + opt.slice(1);
+                            return `<div style="display: flex; align-items: center; gap: 5px; color: ${isSel ? "#0f172a" : "#64748b"};">
+                                <span class="radio-circle">${isSel ? '<span class="radio-dot-in"></span>' : ""}</span>
+                                <span>${label}</span>
+                            </div>`;
+                          })
+                          .join("")}
+                    </div>
                 </div>
-                <div style="display: flex; align-items: center; gap: 10px; font-size: 8.8px; font-weight: 700; flex-shrink: 0;">
-                    ${(["poor", "satisfactory", "good"] as const)
-                      .map((opt) => {
-                        const isSel = safeProofing === opt;
-                        const label =
-                          opt === "good"
-                            ? language === "bn"
-                              ? "ভালো"
-                              : "Good"
-                            : opt === "satisfactory"
-                              ? language === "bn"
-                                ? "সন্তোষজনক"
-                                : "Satisfactory"
-                              : language === "bn"
-                                ? "খারাপ"
-                                : "Poor";
-                        return `<div style="display: flex; align-items: center; gap: 4px; color: ${isSel ? "#0f172a" : "#64748b"}; font-weight: ${isSel ? "800" : "700"};">
-                            <span class="dash-radio-circle">${isSel ? '<span class="dash-radio-dot-in"></span>' : ""}</span>
-                            <span>${label}</span>
-                        </div>`;
-                      })
-                      .join("")}
-                </div>
-                <div class="dash-remarks-pill">${safeProRemarks}</div>
+                <div class="cond-remarks-box">${safeProRemarks}</div>
             </div>
         </div>
 
-        <!-- 9. SECTION 6: ADVISORIES / RECOMMENDATIONS -->
-        <div class="dash-section dash-rounded-card">
-            <div class="dash-indigo-title" style="margin-bottom: 5px; border-bottom: none; padding-bottom: 0;">
-                ${language === "bn" ? "৬. স্যানিটারি নির্দেশিকা ও প্রতিরোধক পরামর্শ" : "6. OPERATIONAL COMPLIANCE ADVISORIES / RECOMMENDATIONS"}
+        <!-- Section 6 Card -->
+        <div class="slate-section-card">
+            <div class="indigo-dashed-heading">
+                6. OPERATIONAL COMPLIANCE ADVISORIES / RECOMMENDATIONS
             </div>
-            <div style="padding: 7px 9px; background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 9.5px; color: #1e293b; line-height: 1.35; font-weight: 500;">
+            <div class="advisories-inner-card">
                 ${
                   Array.isArray(report.recommendations) && report.recommendations.length > 0
                     ? report.recommendations
-                        .map((rec: string) => `<div style="margin-bottom: 2px;">${escapeHtml(rec)}</div>`)
+                        .map((rec: string) => `<div style="margin-bottom: 4px;">${escapeHtml(rec)}</div>`)
                         .join("")
                     : typeof report.recommendations === "string" && report.recommendations.trim()
                       ? `<div>${escapeHtml(report.recommendations)}</div>`
@@ -1012,70 +1091,68 @@ export const generateReportHTML = (report: any, language: string) => {
             </div>
         </div>
 
-        <!-- 10. SECTION 7: BILLING INVOICE SUMMARY (ONLY WHEN PAID) -->
+        <!-- Section 7 (Optional Billing Card, rendered only if billing amount > 0) -->
         ${
           !isFreeBilling
-            ? `<div class="dash-section dash-rounded-card">
-                <div class="dash-indigo-title" style="color: #1e293b; border-bottom: none; padding-bottom: 0; margin-bottom: 5px;">
-                    💰 ${language === "bn" ? "৭. বিলিং তথ্য" : "7. BILLING INVOICE REPORT SUMMARY"}
+            ? `<div class="slate-section-card">
+                <div class="indigo-dashed-heading" style="color: #1e293b;">
+                    7. BILLING INVOICE REPORT SUMMARY
                 </div>
-                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; font-size: 9px;">
-                    <div style="background: #ffffff; padding: 5px 7px; border-radius: 6px; border: 1px solid #cbd5e1;">
-                        <div style="font-size: 7px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">INVOICE SERIAL NO</div>
-                        <div style="font-family: 'Courier New', monospace; font-weight: 800; color: #1e293b; margin-top: 2px;">${escapeHtml(report.billing?.invoiceNo || `PC-${report.id}`)}</div>
+                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-size: 9.5px;">
+                    <div style="background: #ffffff; padding: 7px 9px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                        <div style="font-size: 7.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">INVOICE SERIAL NO</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 800; color: #1e293b; margin-top: 3px;">${escapeHtml(report.billing?.invoiceNo || `PC-${report.id}`)}</div>
                     </div>
-                    <div style="background: #ffffff; padding: 5px 7px; border-radius: 6px; border: 1px solid #cbd5e1;">
-                        <div style="font-size: 7px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">SUBTOTAL AMOUNT</div>
-                        <div style="font-family: 'Courier New', monospace; font-weight: 800; color: #1e293b; margin-top: 2px;">${escapeHtml(report.billing?.amount || 0)} AED</div>
+                    <div style="background: #ffffff; padding: 7px 9px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                        <div style="font-size: 7.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">SUBTOTAL AMOUNT</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 800; color: #1e293b; margin-top: 3px;">${escapeHtml(report.billing?.amount || 0)} AED</div>
                     </div>
-                    <div style="background: #ffffff; padding: 5px 7px; border-radius: 6px; border: 1px solid #cbd5e1;">
-                        <div style="font-size: 7px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">TAX (5.0% GST)</div>
-                        <div style="font-family: 'Courier New', monospace; font-weight: 700; color: #64748b; margin-top: 2px;">${escapeHtml(report.billing?.vat || 0)} AED</div>
+                    <div style="background: #ffffff; padding: 7px 9px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                        <div style="font-size: 7.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">TAX (5.0% GST)</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 700; color: #64748b; margin-top: 3px;">${escapeHtml(report.billing?.vat || 0)} AED</div>
                     </div>
-                    <div style="background: #ecfdf5; padding: 5px 7px; border-radius: 6px; border: 1px solid #6ee7b7;">
-                        <div style="font-size: 7px; font-weight: 900; color: #047857; text-transform: uppercase;">TOTAL SECURE CHARGE</div>
-                        <div style="font-family: 'Courier New', monospace; font-weight: 900; color: #065f46; font-size: 10.5px; margin-top: 2px;">${escapeHtml(report.billing?.total || 0)} AED</div>
+                    <div style="background: #ecfdf5; padding: 7px 9px; border-radius: 6px; border: 1px solid #6ee7b7;">
+                        <div style="font-size: 7.5px; font-weight: 900; color: #047857; text-transform: uppercase;">TOTAL SECURE CHARGE</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 900; color: #065f46; font-size: 11px; margin-top: 3px;">${escapeHtml(report.billing?.total || 0)} AED</div>
                     </div>
                 </div>
             </div>`
             : ""
         }
 
-        <!-- 11. SECTION 8: SIGNATURES & OFFICIAL STAMP -->
-        <div class="dash-section dash-sig-section">
-            <div style="text-align: center; font-size: 9px; font-weight: 800; color: #4338ca; text-transform: uppercase; letter-spacing: 0.7px; font-family: 'Courier New', monospace; margin-bottom: 6px;">
-                ${language === "bn" ? "৮. স্বাক্ষর ও সীল ভ্যালিডেশন সনদ" : "8. OFFICIAL STAMP &amp; SEAL RECOGNITION"}
-            </div>
-            <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; text-align: center;">
+        <!-- Section 8 Signature Block -->
+        <div class="sig-block">
+            <div class="sig-heading">8. OFFICIAL STAMP &amp; SEAL RECOGNITION</div>
+            <div class="sig-grid">
                 <div>
-                    <div style="font-size: 7.5px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 3px;">Client Seal / Signature</div>
-                    <div class="dash-sig-box">
+                    <div style="font-size: 8px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 4px;">CLIENT SEAL / SIGNATURE</div>
+                    <div class="sig-box">
                         ${
                           report.signatures?.client
                             ? `<img src="${report.signatures.client}" alt="Client signature" />`
-                            : `<span style="color: #cbd5e1; font-size: 8px; font-family: 'Courier New', monospace;">[ Clinician Representative ]</span>`
+                            : `<span style="color: #cbd5e1; font-size: 8.5px; font-family: 'Courier New', monospace;">[ Clinician Representative ]</span>`
                         }
                     </div>
-                    <div style="font-size: 8.5px; font-weight: 800; color: #1e293b; margin-top: 3px;">${escapeHtml(report.contactPerson || "Authorized Officer")}</div>
+                    <div style="font-size: 9px; font-weight: 800; color: #1e293b; margin-top: 4px;">${escapeHtml(report.contactPerson || "Authorized Officer")}</div>
                 </div>
                 <div>
-                    <div style="font-size: 7.5px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 3px;">Engineer &amp; Technician Signature</div>
-                    <div class="dash-sig-box">
+                    <div style="font-size: 8px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 4px;">ENGINEER &amp; TECHNICIAN SIGNATURE</div>
+                    <div class="sig-box">
                         ${
                           report.signatures?.technician || report.signatures?.supervisor
                             ? `<img src="${report.signatures.technician || report.signatures.supervisor}" alt="Engineer signature" />`
-                            : `<span style="background: #f0f9ff; color: #0369a1; font-size: 8px; font-weight: 700; padding: 3px 8px; border-radius: 4px; border: 1px solid #e0f2fe;">CERTIFIED OPERATOR</span>`
+                            : `<span style="background: #f0f9ff; color: #0369a1; font-size: 8.5px; font-weight: 700; padding: 4px 10px; border-radius: 4px; border: 1px solid #e0f2fe;">CERTIFIED OPERATOR</span>`
                         }
                     </div>
-                    <div style="font-size: 8.5px; font-weight: 700; color: #1e293b; margin-top: 3px;">AL WAFA Specialist</div>
+                    <div style="font-size: 9px; font-weight: 700; color: #1e293b; margin-top: 4px;">AL WAFA Specialist</div>
                 </div>
             </div>
         </div>
 
-        <!-- 12. LETTERHEAD FOOTER -->
-        <div class="dash-section dash-footer">
+        <!-- Footer Letterhead -->
+        <div class="footer-letterhead">
             <p style="margin: 0;">Tel: 04-2959731, Fax: 04-2959732, P.O Box: 181244, Deira, Dubai - United Arab Emirates</p>
-            <p style="margin: 1px 0 0 0; color: #ED1C24;">E-mail: pestcontrol@alwafagroupuae.com, wafastaruae@yahoo.com | Website: www.alwafagroupuae.com</p>
+            <p style="margin: 2px 0 0 0; color: #ED1C24;">E-mail: pestcontrol@alwafagroupuae.com, wafastaruae@yahoo.com | Website: www.alwafagroupuae.com</p>
         </div>
     </div>
 </body>
@@ -1146,6 +1223,24 @@ export const printHTMLContent = (htmlContent: string, title?: string): Promise<v
           doc.title = title;
         }
 
+        const waitForDocumentImages = (targetDoc: Document): Promise<void> => {
+          const imgs = Array.from(targetDoc.images || []);
+          if (imgs.length === 0) return Promise.resolve();
+          return Promise.race([
+            Promise.all(
+              imgs.map((img) =>
+                img.complete
+                  ? Promise.resolve()
+                  : new Promise<void>((res) => {
+                      img.addEventListener("load", () => res(), { once: true });
+                      img.addEventListener("error", () => res(), { once: true });
+                    }),
+              ),
+            ).then(() => undefined),
+            new Promise<void>((res) => setTimeout(res, 2500)),
+          ]);
+        };
+
         // Handle print closure using afterprint
         iframe.contentWindow?.addEventListener("afterprint", () => {
           cleanUpAndResolve();
@@ -1166,39 +1261,43 @@ export const printHTMLContent = (htmlContent: string, title?: string): Promise<v
           }, 1000);
         }, 20000); // 20-second failsafe to give user time to save
 
-        setTimeout(() => {
-          try {
-            iframe.contentWindow?.focus();
-            iframe.contentWindow?.print();
-          } catch (printErr) {
-            console.error(
-              "Iframe print failed, falling back to window.open",
-              printErr,
-            );
-            const printWindow = window.open("", "_blank");
-            if (printWindow) {
-              printWindow.document.open();
-              printWindow.document.write(htmlContent);
-              printWindow.document.close();
-              if (title) {
-                printWindow.document.title = title;
+        waitForDocumentImages(doc).then(() => {
+          setTimeout(() => {
+            try {
+              iframe.contentWindow?.focus();
+              iframe.contentWindow?.print();
+            } catch (printErr) {
+              console.error(
+                "Iframe print failed, falling back to window.open",
+                printErr,
+              );
+              const printWindow = window.open("", "_blank");
+              if (printWindow) {
+                printWindow.document.open();
+                printWindow.document.write(htmlContent);
+                printWindow.document.close();
+                if (title) {
+                  printWindow.document.title = title;
+                }
+                printWindow.addEventListener("afterprint", () => {
+                  cleanUpAndResolve();
+                  printWindow.close();
+                });
+                setTimeout(() => {
+                  cleanUpAndResolve();
+                }, 20000);
+                waitForDocumentImages(printWindow.document).then(() => {
+                  setTimeout(() => {
+                    printWindow.focus();
+                    printWindow.print();
+                  }, 200);
+                });
+              } else {
+                cleanUpAndResolve();
               }
-              printWindow.addEventListener("afterprint", () => {
-                cleanUpAndResolve();
-                printWindow.close();
-              });
-              setTimeout(() => {
-                cleanUpAndResolve();
-              }, 20000);
-              setTimeout(() => {
-                printWindow.focus();
-                printWindow.print();
-              }, 1500);
-            } else {
-              cleanUpAndResolve();
             }
-          }
-        }, 1500);
+          }, 180);
+        });
       } else {
         cleanUpAndResolve();
       }
@@ -1777,15 +1876,15 @@ export const generateBulkReportsHTML = (reports: any[], language: string): strin
     <style>
         ${allStyles}
         
-        /* Force page-break between separate reports in bulk printing mode, while each report fills Page 1 first */
+        /* Strict page-break between every 2-page .report-wrapper and engineering report in bulk mode */
         @media print {
-            .dash-print-sheet:not(:last-of-type),
+            .report-wrapper:not(:last-of-type),
             .engineering-report-wrapper:not(:last-of-type),
             .page-sheet.page-2-sheet:not(:last-of-type) {
                 page-break-after: always !important;
                 break-after: page !important;
             }
-            .dash-print-sheet:last-of-type,
+            .report-wrapper:last-of-type,
             .engineering-report-wrapper:last-of-type,
             .page-sheet.page-2-sheet:last-of-type {
                 page-break-after: avoid !important;

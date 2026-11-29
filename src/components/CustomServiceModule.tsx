@@ -295,30 +295,15 @@ export default function CustomServiceModule({ language, isDark, reports = [], lo
     }
   };
 
-  const triggerPrintDoc = () => {
+  const triggerPrintDoc = async () => {
     if (!activeReportDetails) return;
 
     setSimulatedPrint(true);
-    document.body.classList.add("pdf-download-active");
-
-    const filename = getReportPdfFilename(activeReportDetails);
-    document.title = filename;
-
-    let cleaned = false;
-    const cleanup = () => {
-      if (cleaned) return;
-      cleaned = true;
-      document.body.classList.remove("pdf-download-active");
+    try {
+      await downloadFullReportPDF(activeReportDetails);
+    } finally {
       setSimulatedPrint(false);
-    };
-
-    window.addEventListener("afterprint", cleanup, { once: true });
-
-    setTimeout(() => {
-      window.focus();
-      window.print();
-      setTimeout(cleanup, 15000);
-    }, 300);
+    }
   };
 
   const handleCancelBatchExport = () => {
@@ -877,7 +862,16 @@ export default function CustomServiceModule({ language, isDark, reports = [], lo
                   <button
                     onClick={triggerPrintDoc}
                     disabled={simulatedPrint}
-                    className="px-4 py-2 bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-emerald-500/30"
+                    className="px-4 py-2 bg-[#10B981] hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-emerald-500/30"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{language === "bn" ? "PDF ডাউনলোড" : "Download PDF"}</span>
+                  </button>
+
+                  <button
+                    onClick={triggerPrintDoc}
+                    disabled={simulatedPrint}
+                    className="px-4 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-white font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-slate-700"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>

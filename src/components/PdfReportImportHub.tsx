@@ -189,6 +189,12 @@ export default function PdfReportImportHub({
     "serial_desc",
   );
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingDuplicatePrompts, setPendingDuplicatePrompts] = useState<ParsedPdfDraft[]>([]);
+  const [pendingSaveOnAllow, setPendingSaveOnAllow] = useState<boolean>(false);
+  const [dupDecisionStats, setDupDecisionStats] = useState<{ allowed: number; skipped: number }>({
+    allowed: 0,
+    skipped: 0,
+  });
 
   const showNotice = (type: "success" | "warning" | "error", text: string) => {
     setHubNotice({ type, text });
@@ -233,7 +239,18 @@ export default function PdfReportImportHub({
     }
 
     setIsParsing(true);
-    const parsedBatch: ParsedPdfDraft[] = [];
+    const nonDuplicateBatch: ParsedPdfDraft[] = [];
+    const duplicateBatch: ParsedPdfDraft[] = [];
+
+    const existingQueueAsReports: ReportItem[] = drafts.map((d) => ({
+      id: `QUEUE-${d.draftId}`,
+      ticketNo: d.slNo,
+      facilityName: d.facilityName,
+      dateOfOperation: d.dateOfOperation,
+      emirate: d.emirate,
+      contractNo: d.contractNo,
+      __isDraftQueue: true,
+    } as any));
 
     try {
       for (let i = 0; i < pdfFiles.length; i++) {
@@ -245,14 +262,41 @@ export default function PdfReportImportHub({
         });
 
         try {
-          const parsed = await parsePdfReportToDraft(file, reports, locations);
+          const parsed = await parsePdfReportToDraft(
+            file,
+            [...reports, ...existingQueueAsReports],
+            locations,
+          );
           const adjustedEmirate = constrainEmirateForUser(parsed.emirate);
-          parsedBatch.push({
+          const draftItem: ParsedPdfDraft = {
             ...parsed,
             emirate: adjustedEmirate,
-          });
+          };
+
+          // Track within the same upload batch so identical files dropped together are also caught
+          existingQueueAsReports.push({
+            id: `QUEUE-${draftItem.draftId}`,
+            ticketNo: draftItem.slNo,
+            facilityName: draftItem.facilityName,
+            dateOfOperation: draftItem.dateOfOperation,
+            emirate: draftItem.emirate,
+            contractNo: draftItem.contractNo,
+            __isDraftQueue: true,
+          } as any);
+
+          if (draftItem.duplicateMatch) {
+            duplicateBatch.push(draftItem);
+          } else {
+            nonDuplicateBatch.push(draftItem);
+          }
         } catch (err) {
           console.error(`Failed to parse PDF ${file.name}:`, err);
+          const fallbackFacility = file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim();
+          const fallbackDate = new Date().toISOString().split("T")[0];
+          const fallbackDup = findDuplicateReportMatch(
+            { slNo: "", dateOfOperation: fallbackDate, facilityName: fallbackFacility },
+            [...reports, ...existingQueueAsReports],
+          );
           const fallbackDraft: ParsedPdfDraft = {
             draftId: `DRAFT-${Date.now()}-${i}`,
             fileName: file.name,
@@ -262,13 +306,13 @@ export default function PdfReportImportHub({
             isScannedOrImageOnly: true,
             confidence: "low",
             confidenceReasons: ["PDF read error - manual entry required"],
-            duplicateMatch: null,
+            duplicateMatch: fallbackDup,
             slNo: "",
-            dateOfOperation: new Date().toISOString().split("T")[0],
+            dateOfOperation: fallbackDate,
             startTime: "09:00 AM",
             endTime: "10:00 AM",
             contractNo: "CON-PRE-2026",
-            facilityName: file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim(),
+            facilityName: fallbackFacility,
             mobile: "+971 50 0000000",
             email: "pestcontrol@alwafagroupuae.com",
             address: permittedEmirates[0] || "Dubai",
@@ -288,22 +332,33 @@ export default function PdfReportImportHub({
             isFreeService: true,
             reportText: `Manual entry for ${file.name}`,
           };
-          parsedBatch.push(fallbackDraft);
+          if (fallbackDraft.duplicateMatch) {
+            duplicateBatch.push(fallbackDraft);
+          } else {
+            nonDuplicateBatch.push(fallbackDraft);
+          }
         }
       }
 
-      if (parsedBatch.length > 0) {
-        setDrafts((prev) => [...parsedBatch, ...prev]);
+      if (nonDuplicateBatch.length > 0) {
+        setDrafts((prev) => [...nonDuplicateBatch, ...prev]);
         setSelectedDraftIds((prev) => {
           const next = new Set(prev);
-          parsedBatch.forEach((d) => next.add(d.draftId));
+          nonDuplicateBatch.forEach((d) => next.add(d.draftId));
           return next;
         });
+      }
+
+      if (duplicateBatch.length > 0) {
+        setPendingSaveOnAllow(false);
+        setDupDecisionStats({ allowed: 0, skipped: 0 });
+        setPendingDuplicatePrompts((prev) => [...prev, ...duplicateBatch]);
+      } else if (nonDuplicateBatch.length > 0) {
         showNotice(
           "success",
           language === "bn"
-            ? `${parsedBatch.length} টি PDF ফাইল খসড়া কিউতে লোড হয়েছে। যাচাই করে সেভ করুন।`
-            : `Parsed ${parsedBatch.length} PDF report(s) into the review queue.`,
+            ? `${nonDuplicateBatch.length} টি PDF ফাইল খসড়া কিউতে লোড হয়েছে। যাচাই করে সেভ করুন।`
+            : `Parsed ${nonDuplicateBatch.length} PDF report(s) into the review queue.`,
         );
       }
     } finally {
@@ -342,6 +397,7 @@ export default function PdfReportImportHub({
             },
             reports,
           );
+          updated.userAllowedDuplicate = false;
         }
         return updated;
       }),
@@ -375,18 +431,8 @@ export default function PdfReportImportHub({
     });
   };
 
-  const saveDraftsToRegistry = async (targetDrafts: ParsedPdfDraft[]) => {
-    if (!canSaveImports) {
-      showNotice(
-        "error",
-        language === "bn"
-          ? "আপনার অ্যাকাউন্টে রিপোর্ট সেভ করার অনুমতি নেই।"
-          : "Your role does not have permission to save reports.",
-      );
-      return;
-    }
-    if (targetDrafts.length === 0 || isSavingDrafts) return;
-
+  const commitDraftsDirectly = async (targetDrafts: ParsedPdfDraft[]) => {
+    if (targetDrafts.length === 0) return;
     setIsSavingDrafts(true);
     try {
       const converted: ReportItem[] = targetDrafts.map((d, idx) =>
@@ -418,6 +464,115 @@ export default function PdfReportImportHub({
       );
     } finally {
       setIsSavingDrafts(false);
+    }
+  };
+
+  const saveDraftsToRegistry = async (targetDrafts: ParsedPdfDraft[]) => {
+    if (!canSaveImports) {
+      showNotice(
+        "error",
+        language === "bn"
+          ? "আপনার অ্যাকাউন্টে রিপোর্ট সেভ করার অনুমতি নেই।"
+          : "Your role does not have permission to save reports.",
+      );
+      return;
+    }
+    if (targetDrafts.length === 0 || isSavingDrafts) return;
+
+    const unapprovedDuplicates = targetDrafts.filter(
+      (d) => !!d.duplicateMatch && !d.userAllowedDuplicate,
+    );
+    const readyToSave = targetDrafts.filter(
+      (d) => !d.duplicateMatch || !!d.userAllowedDuplicate,
+    );
+
+    if (readyToSave.length > 0) {
+      await commitDraftsDirectly(readyToSave);
+    }
+
+    if (unapprovedDuplicates.length > 0) {
+      setPendingSaveOnAllow(true);
+      setDupDecisionStats({ allowed: 0, skipped: 0 });
+      setPendingDuplicatePrompts(unapprovedDuplicates);
+    }
+  };
+
+  const finalizeDupSummaryNotice = (allowed: number, skipped: number) => {
+    if (allowed === 0 && skipped === 0) return;
+    if (language === "bn") {
+      showNotice(
+        allowed > 0 ? "success" : "warning",
+        `ডুপ্লিকেট যাচাই সম্পন্ন: ${allowed} টি এলাও করা হয়েছে এবং ${skipped} টি স্কিপ করে বাদ দেওয়া হয়েছে।`,
+      );
+    } else {
+      showNotice(
+        allowed > 0 ? "success" : "warning",
+        `Duplicate check complete: ${allowed} allowed, ${skipped} skipped.`,
+      );
+    }
+  };
+
+  const handleAllowDuplicates = async (toAllow: ParsedPdfDraft[]) => {
+    if (toAllow.length === 0) return;
+    const allowIds = new Set(toAllow.map((d) => d.draftId));
+    const marked = toAllow.map((d) => ({ ...d, userAllowedDuplicate: true }));
+
+    if (pendingSaveOnAllow) {
+      await commitDraftsDirectly(marked);
+    } else {
+      setDrafts((prev) => {
+        const existingMap = new Map(prev.map((d) => [d.draftId, d]));
+        const nextList = [...prev];
+        marked.forEach((m) => {
+          if (existingMap.has(m.draftId)) {
+            const idx = nextList.findIndex((x) => x.draftId === m.draftId);
+            if (idx >= 0) nextList[idx] = m;
+          } else {
+            nextList.unshift(m);
+          }
+        });
+        return nextList;
+      });
+      setSelectedDraftIds((prev) => {
+        const next = new Set(prev);
+        marked.forEach((m) => next.add(m.draftId));
+        return next;
+      });
+    }
+
+    const nextAllowed = dupDecisionStats.allowed + marked.length;
+    const nextSkipped = dupDecisionStats.skipped;
+    setDupDecisionStats({ allowed: nextAllowed, skipped: nextSkipped });
+
+    const remaining = pendingDuplicatePrompts.filter((d) => !allowIds.has(d.draftId));
+    setPendingDuplicatePrompts(remaining);
+    if (remaining.length === 0) {
+      setPendingSaveOnAllow(false);
+      finalizeDupSummaryNotice(nextAllowed, nextSkipped);
+    }
+  };
+
+  const handleSkipDuplicates = (toSkip: ParsedPdfDraft[]) => {
+    if (toSkip.length === 0) return;
+    const skipIds = new Set(toSkip.map((d) => d.draftId));
+
+    // Remove from drafts queue if present (e.g. triggered from Save)
+    setDrafts((prev) => prev.filter((d) => !skipIds.has(d.draftId)));
+    setSelectedDraftIds((prev) => {
+      const next = new Set(prev);
+      skipIds.forEach((id) => next.delete(id));
+      return next;
+    });
+
+    const nextAllowed = dupDecisionStats.allowed;
+    const nextSkipped = dupDecisionStats.skipped + toSkip.length;
+    setDupDecisionStats({ allowed: nextAllowed, skipped: nextSkipped });
+
+    const remaining = pendingDuplicatePrompts.filter((d) => !skipIds.has(d.draftId));
+    setPendingDuplicatePrompts(remaining);
+    if (remaining.length === 0) {
+      setPendingSaveOnAllow(false);
+      finalizeDupSummaryNotice(nextAllowed, nextSkipped);
     }
   };
 
@@ -849,18 +1004,29 @@ export default function PdfReportImportHub({
 
                   {draft.duplicateMatch && (
                     <div
-                      className={`px-3 py-2 rounded-lg border text-xs font-medium flex items-center gap-2 ${
-                        isDark
-                          ? "bg-amber-950/30 border-amber-500/40 text-amber-300"
-                          : "bg-amber-50 border-amber-200 text-amber-800"
+                      className={`px-3 py-2 rounded-lg border text-xs font-medium flex items-center justify-between gap-2 ${
+                        draft.userAllowedDuplicate
+                          ? isDark
+                            ? "bg-emerald-950/30 border-emerald-500/40 text-emerald-300"
+                            : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          : isDark
+                            ? "bg-amber-950/30 border-amber-500/40 text-amber-300"
+                            : "bg-amber-50 border-amber-200 text-amber-800"
                       }`}
                     >
-                      <CopyCheck className="w-4 h-4 shrink-0" />
-                      <span>
-                        Duplicate Warning ({draft.duplicateMatch.reason}): Matches existing report{" "}
-                        <strong className="font-mono">{draft.duplicateMatch.matchedReportId}</strong>{" "}
-                        ({draft.duplicateMatch.matchedFacility} · {draft.duplicateMatch.matchedDate}).
-                      </span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CopyCheck className="w-4 h-4 shrink-0" />
+                        <span>
+                          {draft.userAllowedDuplicate
+                            ? language === "bn"
+                              ? "অনুমোদিত ডুপ্লিকেট (এলাও করা হয়েছে): "
+                              : "Allowed Duplicate: "
+                            : "Duplicate Warning "}
+                          ({draft.duplicateMatch.reason}): Matches{" "}
+                          <strong className="font-mono">{draft.duplicateMatch.matchedReportId}</strong>{" "}
+                          ({draft.duplicateMatch.matchedFacility} · {draft.duplicateMatch.matchedDate}).
+                        </span>
+                      </div>
                     </div>
                   )}
 
@@ -1359,6 +1525,196 @@ export default function PdfReportImportHub({
           )}
         </div>
       </section>
+
+      {/* ==================== 4. DUPLICATE REPORT CONFIRMATION MODAL (ALLOW / SKIP) ==================== */}
+      {pendingDuplicatePrompts.length > 0 && (() => {
+        const currentDup = pendingDuplicatePrompts[0];
+        const remainingCount = pendingDuplicatePrompts.length;
+        const match = currentDup.duplicateMatch;
+        return (
+          <div className="fixed inset-0 z-[9990] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+            <div
+              className={`w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden ${
+                isDark
+                  ? "bg-slate-900 border-amber-500/40 text-slate-100"
+                  : "bg-white border-amber-300 text-slate-900"
+              }`}
+            >
+              {/* Modal Header */}
+              <div
+                className={`px-5 py-4 border-b flex items-center justify-between gap-3 ${
+                  isDark
+                    ? "bg-amber-950/40 border-amber-500/30"
+                    : "bg-amber-50 border-amber-200"
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5 text-amber-500" />
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-black tracking-tight">
+                      {language === "bn"
+                        ? "এই ডেট ও লোকেশনের রিপোর্ট ইতিমধ্যেই আছে!"
+                        : language === "ar"
+                          ? "يوجد تقرير مسجل مسبقاً لهذا التاريخ والموقع!"
+                          : "Report Already Exists for This Date & Location"}
+                    </h4>
+                    <p className={`text-[11px] font-medium mt-0.5 ${isDark ? "text-amber-300/90" : "text-amber-800"}`}>
+                      {language === "bn"
+                        ? "আপনি চাইলে এটি এলাও করতে পারেন, অথবা স্কিপ করলে এটি কেটে যাবে।"
+                        : "Allow to keep and proceed, or Skip to discard this duplicate PDF."}
+                    </p>
+                  </div>
+                </div>
+                {remainingCount > 1 && (
+                  <span className="px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-400 text-[11px] font-mono font-bold shrink-0">
+                    1 / {remainingCount}
+                  </span>
+                )}
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-5 space-y-4 text-xs">
+                {/* Uploaded PDF Details */}
+                <div className={`rounded-xl border p-3.5 space-y-2 ${subSurface}`}>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-500 flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>
+                      {language === "bn" ? "আপলোডকৃত PDF ফাইল" : "Uploaded PDF File"}
+                    </span>
+                  </div>
+                  <div className="font-bold text-xs truncate">{currentDup.fileName}</div>
+                  <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                    <div>
+                      <span className="text-slate-400 block">
+                        {language === "bn" ? "লোকেশন / ফ্যাসিলিটি:" : "Location / Facility:"}
+                      </span>
+                      <span className="font-bold break-words">{currentDup.facilityName}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">
+                        {language === "bn" ? "তারিখ (Operation Date):" : "Operation Date:"}
+                      </span>
+                      <span className="font-mono font-bold">{currentDup.dateOfOperation}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Emirate:</span>
+                      <span className="font-semibold">{currentDup.emirate}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">SL. No:</span>
+                      <span className="font-mono font-bold">{currentDup.slNo || "N/A"}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Matched Existing Record */}
+                {match && (
+                  <div
+                    className={`rounded-xl border p-3.5 space-y-1.5 ${
+                      isDark
+                        ? "bg-amber-950/20 border-amber-500/30"
+                        : "bg-amber-50/70 border-amber-200"
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                      <CopyCheck className="w-3.5 h-3.5" />
+                      <span>
+                        {match.source === "queue"
+                          ? language === "bn"
+                            ? "বর্তমান খসড়া কিউতে ইতিমধ্যেই আছে"
+                            : "Already in Current Draft Queue"
+                          : language === "bn"
+                            ? "ডাটাবেসে ইতিমধ্যেই সংরক্ষিত আছে"
+                            : "Already Saved in Database"}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-semibold">
+                      {match.matchedFacility} · <span className="font-mono">{match.matchedDate}</span>
+                    </div>
+                    <div className={`text-[11px] font-mono ${isDark ? "text-slate-400" : "text-slate-600"}`}>
+                      ID: {match.matchedReportId} · SL: #{match.matchedTicketNo || "N/A"} ({match.reason})
+                    </div>
+                  </div>
+                )}
+
+                {/* Primary Actions */}
+                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleSkipDuplicates([currentDup])}
+                    className={`px-4 py-2.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      isDark
+                        ? "bg-rose-950/50 border-rose-500/40 text-rose-300 hover:bg-rose-900/60"
+                        : "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
+                    }`}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>
+                      {language === "bn" ? "স্কিপ করুন (কেটে যাবে)" : "Skip (Discard)"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAllowDuplicates([currentDup])}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-600/20 transition-colors"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {language === "bn" ? "এলাও করুন (যাবে)" : "Allow & Proceed"}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Batch Actions when multiple duplicates queued */}
+                {remainingCount > 1 && (
+                  <div
+                    className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+                      isDark ? "border-slate-800" : "border-slate-200"
+                    }`}
+                  >
+                    <span className={isDark ? "text-slate-400" : "text-slate-500"}>
+                      {language === "bn"
+                        ? `বাকি আরও ${remainingCount} টি ডুপ্লিকেট আছে:`
+                        : `${remainingCount} duplicate(s) remaining:`}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSkipDuplicates(pendingDuplicatePrompts)}
+                        className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer ${
+                          isDark
+                            ? "bg-slate-800 border-slate-700 text-rose-300 hover:bg-slate-700"
+                            : "bg-slate-100 border-slate-300 text-rose-700 hover:bg-slate-200"
+                        }`}
+                      >
+                        {language === "bn"
+                          ? `সব স্কিপ করুন (${remainingCount})`
+                          : `Skip All (${remainingCount})`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAllowDuplicates(pendingDuplicatePrompts)}
+                        className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer ${
+                          isDark
+                            ? "bg-emerald-950/40 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/50"
+                            : "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                        }`}
+                      >
+                        {language === "bn"
+                          ? `সব এলাও করুন (${remainingCount})`
+                          : `Allow All (${remainingCount})`}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
