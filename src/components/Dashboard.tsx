@@ -39,7 +39,7 @@ import {
   Trash2,
   Download
 } from "lucide-react";
-import { generateReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
+import { generateReportHTML, generateBrowserPrintReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
 
 const formatFacilityType = (type: string, lang: "en" | "ar" | "bn") => {
   if (!type) return "";
@@ -1042,7 +1042,7 @@ export default function Dashboard({
     }
   };
 
-  // Trigger Print Overlay via exact same HTML-to-PDF iframe pipeline
+  // Trigger Print Overlay via separate Browser Print stacked layout
   const triggerPrintDoc = async () => {
     if (!activeReportDetails) return;
 
@@ -1051,7 +1051,7 @@ export default function Dashboard({
       const isEngineering = !!activeReportDetails.rawEngineeringData;
       const contentHtml = isEngineering
         ? generateEngineeringHTML(activeReportDetails.rawEngineeringData, language)
-        : generateReportHTML(activeReportDetails, language);
+        : generateBrowserPrintReportHTML(activeReportDetails, language);
       const filename = getReportPdfFilename(activeReportDetails);
       await printHTMLContent(contentHtml, filename);
     } catch (e) {

@@ -1161,6 +1161,1040 @@ export const generateReportHTML = (report: any, language: string) => {
   return htmlContent;
 };
 
+export const generateBrowserPrintReportHTML = (report: any, language: string) => {
+  const slNo = extractNumericSerialForBadge(report);
+
+  const serviceCategories = [
+    "Basic",
+    "Follow Up",
+    "Call Back",
+    "One Time",
+    "Replenishing",
+    "Free",
+    "Sample",
+  ];
+  const treatmentScopes = ["GPC", "FICP", "RCP", "TCP", "BCP", "SCP"];
+  const appMethods = [
+    "Spraying",
+    "Trapping",
+    "Dusting",
+    "Baiting",
+    "Repellents",
+    "IGR's",
+    "ULV",
+    "Fogging",
+  ];
+  const treatMethods = [
+    "Space Treatment",
+    "Spot Treatment",
+    "Cracks/Crevices",
+    "Band Treatment",
+  ];
+  const efficacyRatings = ["Residual Treatment", "Knockdown Treatment"];
+
+  const rawBillAmt = Number(report.billing?.amount || 0);
+  const isFreeBilling =
+    !report.billing?.amount ||
+    rawBillAmt <= 0 ||
+    String(report.billing?.amount).toLowerCase().trim() === "no charge" ||
+    String(report.billing?.amount).trim() === "" ||
+    String(report.billing?.amount).trim() === "No";
+
+  let facilityNameStr = "Service Report";
+  const fRaw = report.facilityName ?? report.clientName;
+  if (fRaw) {
+    if (typeof fRaw === "object") {
+      facilityNameStr =
+        fRaw.name || fRaw.facilityName || fRaw.label || "Service Report";
+    } else {
+      facilityNameStr = String(fRaw);
+    }
+  }
+
+  const escapeHtml = (val: any) =>
+    String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const safeFacility = escapeHtml(facilityNameStr);
+  const safeSl = escapeHtml(slNo);
+  const safeDate = escapeHtml(report.dateOfOperation || report.date || "");
+  const contractVal = String(report.contractNo || "").trim();
+  const safeContract = escapeHtml(contractVal || "Optional");
+  const safeAddress = escapeHtml(report.address || report.emirate || "DUBAI");
+  const safeMobile = escapeHtml(report.mobile || "+971 50 0000000");
+  const safeEmail = escapeHtml(report.email || "pestcontrol@alwafagroupuae.com");
+  const safeStart = escapeHtml(report.startTime || "2:45 PM");
+  const safeEnd = escapeHtml(report.endTime || "3:20 PM");
+  const safeSanitation = (report.sanitation || "Good").toLowerCase();
+  const safeProofing = (report.proofing || "Good").toLowerCase();
+  const safeSanRemarks = escapeHtml(
+    report.sanitationRemarks || "No remarks.",
+  );
+  const safeProRemarks = escapeHtml(
+    report.proofingRemarks || "No remarks.",
+  );
+
+  const areaItems = Array.isArray(report.areas)
+    ? report.areas
+        .flatMap((a: any) => String(a || "").split(/\r?\n/))
+        .map((s: string) => s.trim())
+        .filter(Boolean)
+    : typeof report.areas === "string" && report.areas.trim()
+      ? report.areas
+          .split(/\r?\n/)
+          .map((s: string) => s.trim())
+          .filter(Boolean)
+      : [];
+
+  const starWatermarkHtml = `
+        <div class="watermark-star" aria-hidden="true">
+            <svg viewBox="0 0 100 100" width="420" height="420">
+                <polygon points="50,5 64,36 98,36 71,57 81,91 50,70 19,91 29,57 2,36 36,36" fill="#ED1C24" />
+            </svg>
+        </div>`;
+
+  const htmlContent = `<!DOCTYPE html>
+<html lang="${language}">
+<head>
+    <meta charset="UTF-8">
+    <title>${safeFacility}</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            color-adjust: exact !important;
+        }
+        html, body {
+            margin: 0;
+            padding: 12px;
+            background-color: #ffffff;
+            font-family: Arial, Helvetica, sans-serif;
+            color: #0f172a;
+            -webkit-text-size-adjust: 100%;
+            text-size-adjust: 100%;
+        }
+
+        .report-wrapper {
+            width: 766px;
+            min-height: 1110px;
+            margin: 0 auto 14px auto;
+            padding: 12px 14px;
+            background-color: #FFFDF3;
+            border: 2px solid #0f172a;
+            border-radius: 12px;
+            position: relative;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        .report-wrapper:last-of-type {
+            margin-bottom: 0;
+        }
+
+        .watermark-star {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 420px;
+            height: 420px;
+            opacity: 0.06;
+            pointer-events: none;
+            z-index: 0;
+        }
+        .watermark-star svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .header-box {
+            background-color: #ffffff;
+            border: 1px solid #1e293b;
+            padding: 9px 12px;
+            margin-bottom: 9px;
+            position: relative;
+            z-index: 10;
+        }
+        .meta-col {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .meta-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .meta-label {
+            width: 54px;
+            flex-shrink: 0;
+            font-size: 10px;
+            color: #64748b;
+            font-weight: 600;
+        }
+        .meta-value-sl {
+            width: 112px;
+            min-width: 112px;
+            border-radius: 4px;
+            font-family: "Courier New", monospace;
+            text-align: center;
+            font-size: 10px;
+            padding: 2px 6px;
+            color: #dc2626;
+            font-weight: 700;
+            border: 1px solid #fca5a5;
+            background-color: #fefce8;
+        }
+        .meta-value-box {
+            width: 112px;
+            min-width: 112px;
+            border-radius: 4px;
+            font-family: "Courier New", monospace;
+            text-align: center;
+            font-size: 10px;
+            padding: 2px 6px;
+            color: #0f172a;
+            font-weight: 700;
+            border: 1px solid #cbd5e1;
+            background-color: #ffffff;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .brand-block-stacked {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 6px;
+            padding-bottom: 7px;
+            border-bottom: 1px solid #cbd5e1;
+        }
+        .brand-ar {
+            font-family: Georgia, serif;
+            font-size: 13px;
+            font-weight: 700;
+            color: #020617;
+            line-height: 1.15;
+        }
+        .brand-en-line {
+            display: flex;
+            align-items: baseline;
+            gap: 5px;
+            margin-top: 1px;
+        }
+        .brand-main {
+            font-family: "Courier New", monospace;
+            font-size: 12px;
+            font-weight: 900;
+            color: #ED1C24;
+        }
+        .brand-sub {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 10px;
+            font-weight: 700;
+            color: #ED1C24;
+        }
+        .division-pill {
+            display: inline-block;
+            margin-top: 3px;
+            background-color: #0f172a;
+            color: #facc15;
+            font-family: "Courier New", monospace;
+            font-size: 8.5px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            border-radius: 9999px;
+            padding: 2px 10px;
+        }
+        .title-strip {
+            width: 100%;
+            background-color: #0f172a;
+            color: #ffffff;
+            font-family: Georgia, serif;
+            font-weight: 700;
+            font-size: 11.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            padding: 4px 0;
+            margin-top: 6px;
+            text-align: center;
+        }
+
+        .card-box {
+            background-color: #ffffff;
+            border: 1px solid #1e293b;
+            margin-bottom: 9px;
+            position: relative;
+            z-index: 10;
+        }
+        .card-box-last {
+            margin-bottom: 0;
+        }
+
+        .stacked-section {
+            padding: 8px 12px;
+        }
+        .stacked-section + .stacked-section {
+            border-top: 1px solid #1e293b;
+        }
+
+        .kv-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            font-size: 9.5px;
+            line-height: 1.35;
+            margin-bottom: 3px;
+        }
+        .kv-row:last-child {
+            margin-bottom: 0;
+        }
+        .kv-label {
+            min-width: 122px;
+            flex-shrink: 0;
+            font-weight: 800;
+            color: #64748b;
+            text-transform: uppercase;
+            font-size: 8.8px;
+        }
+        .kv-val {
+            font-weight: 800;
+            color: #0f172a;
+            word-break: break-word;
+        }
+
+        .dashed-heading {
+            font-size: 9px;
+            font-weight: 800;
+            color: #0f172a;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            border-bottom: 1px dashed #cbd5e1;
+            padding-bottom: 3px;
+            margin-bottom: 6px;
+        }
+
+        .chk-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 9px;
+            font-weight: 700;
+            color: #1e293b;
+        }
+        .chk-square {
+            width: 14px;
+            height: 14px;
+            border: 1px solid #cbd5e1;
+            border-radius: 3px;
+            background-color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9.5px;
+            font-weight: 900;
+            line-height: 1;
+            flex-shrink: 0;
+        }
+        .chk-em {
+            background-color: #ecfdf5;
+            border-color: #1e293b;
+            color: #064e3b;
+        }
+        .chk-in {
+            background-color: #eef2ff;
+            border-color: #1e293b;
+            color: #312e81;
+        }
+        .chk-rs {
+            background-color: #fff1f2;
+            border-color: #1e293b;
+            color: #881337;
+        }
+
+        .covered-mono-box {
+            background-color: #FFFDF9;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 8px 11px;
+            font-family: "Courier New", monospace;
+            font-size: 9.2px;
+            font-weight: 700;
+            color: #1e293b;
+            line-height: 1.45;
+        }
+
+        .safe-pill {
+            padding: 3px 8px;
+            background-color: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            font-size: 8.2px;
+            font-weight: 700;
+            color: #64748b;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .infest-table,
+        .chem-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .infest-table thead th,
+        .chem-table thead th {
+            background-color: #0f172a;
+            color: #ffffff;
+            text-transform: uppercase;
+            font-size: 8px;
+            font-weight: 800;
+            letter-spacing: 0.05em;
+            padding: 5px 8px;
+            border: 1px solid #1e293b;
+        }
+        .infest-table tbody td,
+        .chem-table tbody td {
+            background-color: #ffffff;
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            padding: 5px 8px;
+            font-size: 9px;
+            vertical-align: middle;
+        }
+        .infest-check {
+            width: 18px;
+            height: 18px;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            background-color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10.5px;
+            font-weight: 900;
+            margin: 0 auto;
+        }
+        .infest-check.checked {
+            background-color: #eef2ff;
+            border-color: #1e293b;
+            color: #312e81;
+        }
+
+        .slate-section-card {
+            background-color: #f8fafc;
+            border: 1px solid #1e293b;
+            border-radius: 12px;
+            padding: 15px;
+            margin-bottom: 15px;
+            position: relative;
+            z-index: 10;
+        }
+        .indigo-dashed-heading {
+            color: #4338ca;
+            font-family: "Courier New", monospace;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            border-bottom: 1px dashed #cbd5e1;
+            padding-bottom: 5px;
+            margin-bottom: 10px;
+        }
+
+        .cond-panel {
+            background-color: #FFFDF9;
+            padding: 10px 12px;
+        }
+        .cond-panel-top {
+            border-bottom: 1px solid #1e293b;
+        }
+        .cond-header-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 6px;
+        }
+        .cond-title {
+            font-size: 9.5px;
+            font-weight: 800;
+            color: #0f172a;
+            text-transform: uppercase;
+        }
+        .cond-radios {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            font-size: 9.5px;
+            font-weight: 700;
+        }
+        .radio-circle {
+            width: 12px;
+            height: 12px;
+            border-radius: 9999px;
+            border: 1px solid #94a3b8;
+            background-color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .radio-dot-em {
+            width: 7px;
+            height: 7px;
+            border-radius: 9999px;
+            background-color: #059669;
+        }
+        .radio-dot-in {
+            width: 7px;
+            height: 7px;
+            border-radius: 9999px;
+            background-color: #4f46e5;
+        }
+        .cond-remarks-box {
+            background-color: #FFFDF3;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 5px 8px;
+            font-family: "Courier New", monospace;
+            font-size: 9.5px;
+            font-weight: 700;
+            color: #0f172a;
+        }
+
+        .advisories-inner-card {
+            background-color: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 12px;
+            font-size: 10px;
+            line-height: 1.5;
+            color: #1e293b;
+            font-weight: 500;
+        }
+
+        .sig-block {
+            border-top: 1px solid #94a3b8;
+            padding-top: 14px;
+            position: relative;
+            z-index: 10;
+        }
+        .sig-heading {
+            text-align: center;
+            color: #4338ca;
+            font-family: "Courier New", monospace;
+            font-size: 10px;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 10px;
+        }
+        .sig-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 16px;
+            text-align: center;
+        }
+        .sig-box {
+            height: 80px;
+            background-color: #ffffff;
+            border: 1px dashed #cbd5e1;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 6px;
+        }
+        .sig-box img {
+            max-height: 64px;
+            max-width: 100%;
+            object-fit: contain;
+        }
+
+        .footer-letterhead {
+            border-top: 1px solid #cbd5e1;
+            padding-top: 12px;
+            margin-top: 16px;
+            text-align: center;
+            font-family: Georgia, serif;
+            font-size: 8.5px;
+            font-weight: 700;
+            color: #94a3b8;
+            line-height: 1.45;
+            position: relative;
+            z-index: 10;
+        }
+
+        @media print {
+            @page {
+                size: A4 portrait;
+                margin: 6mm 8mm;
+            }
+            html, body {
+                margin: 0 !important;
+                padding: 0 !important;
+                background-color: #ffffff !important;
+            }
+            .report-wrapper {
+                width: 100% !important;
+                min-height: 254mm !important;
+                margin: 0 !important;
+                padding: 10px 14px !important;
+                background-color: #FFFDF3 !important;
+                border: 2px solid #0f172a !important;
+                border-radius: 12px !important;
+                page-break-after: always !important;
+                break-after: page !important;
+            }
+            .report-wrapper:last-of-type {
+                page-break-after: avoid !important;
+                break-after: avoid !important;
+            }
+            .header-box,
+            .card-box {
+                margin-bottom: 8px !important;
+            }
+            .card-box-last {
+                margin-bottom: 0 !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- ==================== PAGE 1 (STACKED FULL-WIDTH SECTIONS) ==================== -->
+    <div class="report-wrapper">
+        ${starWatermarkHtml}
+
+        <!-- Header Box -->
+        <div class="header-box">
+            <div class="meta-col">
+                <div class="meta-row">
+                    <span class="meta-label">SL. No</span>
+                    <span class="meta-value-sl">${safeSl}</span>
+                </div>
+                <div class="meta-row">
+                    <span class="meta-label">Date:</span>
+                    <span class="meta-value-box">${safeDate || "—"}</span>
+                </div>
+                <div class="meta-row">
+                    <span class="meta-label">Contract:</span>
+                    <span class="meta-value-box">${safeContract}</span>
+                </div>
+            </div>
+
+            <div class="brand-block-stacked">
+                <svg viewBox="0 0 100 100" style="width: 24px; height: 24px; flex-shrink: 0;">
+                    <polygon points="50,5 64,36 98,36 71,57 81,91 50,70 19,91 29,57 2,36 36,36" fill="#ED1C24" />
+                </svg>
+                <div>
+                    <div class="brand-ar">نجمة الوفاء</div>
+                    <div class="brand-en-line">
+                        <span class="brand-main">AL WAFA STAR</span>
+                        <span class="brand-sub">Pest Control Services</span>
+                    </div>
+                    <div>
+                        <span class="division-pill">PEST CONTROL DIVISION</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="title-strip">TREATMENT REPORT</div>
+        </div>
+
+        <!-- Client & Time Box (Full-Width Stacked) -->
+        <div class="card-box">
+            <div class="stacked-section">
+                <div class="kv-row">
+                    <span class="kv-label">CLIENT NAME:</span>
+                    <span class="kv-val" style="text-transform: uppercase;">${safeFacility}</span>
+                </div>
+                <div class="kv-row">
+                    <span class="kv-label">CONTACT NO. (OPT):</span>
+                    <span class="kv-val">${safeMobile}</span>
+                </div>
+                <div class="kv-row">
+                    <span class="kv-label">TIME START:</span>
+                    <span class="kv-val" style="text-transform: uppercase;">${safeStart}</span>
+                </div>
+            </div>
+            <div class="stacked-section">
+                <div class="kv-row">
+                    <span class="kv-label">ADDRESS:</span>
+                    <span class="kv-val" style="text-transform: uppercase;">${safeAddress}</span>
+                </div>
+                <div class="kv-row">
+                    <span class="kv-label">EMAIL (OPT):</span>
+                    <span class="kv-val" style="word-break: break-all;">${safeEmail}</span>
+                </div>
+                <div class="kv-row">
+                    <span class="kv-label">TIME END:</span>
+                    <span class="kv-val" style="text-transform: uppercase;">${safeEnd}</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Service Checklists & Treatment Scope Box (Full-Width Stacked) -->
+        <div class="card-box">
+            <div class="stacked-section">
+                <div class="dashed-heading">SERVICE CHECKLISTS:</div>
+                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 8px;">
+                    ${serviceCategories
+                      .map((item) => {
+                        const isChecked =
+                          report.categories?.some(
+                            (c: any) =>
+                              c &&
+                              typeof c === "string" &&
+                              c.toLowerCase() === item.toLowerCase(),
+                          ) ||
+                          report.methods?.some(
+                            (m: any) =>
+                              m &&
+                              typeof m === "string" &&
+                              m.toLowerCase() === item.toLowerCase(),
+                          );
+                        return `<div class="chk-item">
+                            <span class="chk-square ${isChecked ? "chk-em" : ""}">${isChecked ? "✔" : ""}</span>
+                            <span style="white-space: nowrap;">${item}</span>
+                        </div>`;
+                      })
+                      .join("")}
+                </div>
+            </div>
+            <div class="stacked-section">
+                <div class="dashed-heading">TREATMENT SCOPE (ABBR):</div>
+                <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 8px;">
+                    ${treatmentScopes
+                      .map((item) => {
+                        const isChecked = report.categories?.some((c: any) => {
+                          if (!c || typeof c !== "string") return false;
+                          const lc = c.toLowerCase();
+                          return (
+                            lc === item.toLowerCase() ||
+                            lc === `${item.toLowerCase()} treatment` ||
+                            lc.startsWith(item.toLowerCase() + " ")
+                          );
+                        });
+                        return `<div class="chk-item">
+                            <span class="chk-square ${isChecked ? "chk-in" : ""}">${isChecked ? "✔" : ""}</span>
+                            <span style="white-space: nowrap;">${item}</span>
+                        </div>`;
+                      })
+                      .join("")}
+                </div>
+            </div>
+        </div>
+
+        <!-- Covered Area Details & Findings Box -->
+        <div class="card-box" style="padding: 8px 12px;">
+            <div class="dashed-heading">COVERED AREA DETAILS &amp; FINDINGS:</div>
+            ${
+              areaItems.length > 0
+                ? `<div class="covered-mono-box">
+                    ${areaItems
+                      .map((line: string) => `<div>• ${escapeHtml(line)}</div>`)
+                      .join("")}
+                </div>`
+                : `<div class="covered-mono-box" style="color: #94a3b8; font-style: italic;">
+                    ${language === "bn" ? "কোন কাভারেজ এরিয়া বিবরণী যুক্ত করা নাই।" : "No covered area details logged."}
+                </div>`
+            }
+        </div>
+
+        <!-- Methods & Efficacy Box (Full-Width Stacked) -->
+        <div class="card-box">
+            <div class="stacked-section">
+                <div class="dashed-heading">METHOD OF APPLICATION:</div>
+                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 8px;">
+                    ${appMethods
+                      .map((item) => {
+                        const isChecked = report.methods?.some(
+                          (m: any) =>
+                            m &&
+                            typeof m === "string" &&
+                            m.toLowerCase() === item.toLowerCase(),
+                        );
+                        return `<div class="chk-item">
+                            <span class="chk-square ${isChecked ? "chk-em" : ""}">${isChecked ? "✔" : ""}</span>
+                            <span style="white-space: nowrap;">${item}</span>
+                        </div>`;
+                      })
+                      .join("")}
+                </div>
+            </div>
+            <div class="stacked-section">
+                <div class="dashed-heading">METHOD OF TREATMENT:</div>
+                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 8px;">
+                    ${treatMethods
+                      .map((item) => {
+                        const isChecked = report.methods?.some(
+                          (m: any) =>
+                            m &&
+                            typeof m === "string" &&
+                            m.toLowerCase() === item.toLowerCase(),
+                        );
+                        return `<div class="chk-item">
+                            <span class="chk-square ${isChecked ? "chk-in" : ""}">${isChecked ? "✔" : ""}</span>
+                            <span style="white-space: nowrap;">${item}</span>
+                        </div>`;
+                      })
+                      .join("")}
+                </div>
+            </div>
+            <div class="stacked-section">
+                <div class="dashed-heading">EFFECTIVENESS / EFFICACY:</div>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                    <div style="display: flex; align-items: center; gap: 20px;">
+                        ${efficacyRatings
+                          .map((item) => {
+                            const isChecked = report.methods?.some(
+                              (m: any) =>
+                                m &&
+                                typeof m === "string" &&
+                                m.toLowerCase() === item.toLowerCase(),
+                            );
+                            return `<div class="chk-item">
+                                <span class="chk-square ${isChecked ? "chk-rs" : ""}">${isChecked ? "✔" : ""}</span>
+                                <span style="white-space: nowrap;">${item}</span>
+                            </div>`;
+                          })
+                          .join("")}
+                    </div>
+                    <div class="safe-pill">
+                        <span>🎫</span>
+                        <span>Verified safe formula values</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 4 Card (Last block on Page 1) -->
+        <div class="card-box card-box-last" style="padding: 8px 12px;">
+            <div class="dashed-heading">4. INFESTATION MONITORING TABLE / DETAILED INCIDENCE MATRIX:</div>
+            <table class="infest-table">
+                <thead>
+                    <tr>
+                        <th style="width: 34%; text-align: left;">PEST TYPE / SPECIES</th>
+                        <th style="width: 9%; text-align: center;">NONE</th>
+                        <th style="width: 9%; text-align: center;">LOW</th>
+                        <th style="width: 9%; text-align: center;">MEDIUM</th>
+                        <th style="width: 9%; text-align: center;">HIGH</th>
+                        <th style="width: 30%; text-align: left;">FINDINGS LOCATION</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${
+                      Object.keys(report.infestation || {}).length > 0
+                        ? Object.entries(report.infestation)
+                            .map(([key, level]: any) => {
+                              const match = key.match(/^([^(]+)(?:\s*\(([^)]+)\))?/);
+                              const pestName = escapeHtml(match ? match[1].trim() : key);
+                              const findingsLocation = escapeHtml(
+                                match && match[2] ? match[2].trim() : "N/A",
+                              );
+                              const currentLevel = String(level || "None")
+                                .trim()
+                                .toLowerCase();
+                              return `<tr>
+                                <td style="font-weight: 800; text-transform: uppercase;">${pestName}</td>
+                                ${["none", "low", "medium", "high"]
+                                  .map((lvl) => {
+                                    const isSel = currentLevel === lvl;
+                                    return `<td style="text-align: center;">
+                                      <span class="infest-check ${isSel ? "checked" : ""}">${isSel ? "✔" : ""}</span>
+                                    </td>`;
+                                  })
+                                  .join("")}
+                                <td style="font-weight: 700; text-transform: uppercase; color: #1e293b;">${findingsLocation}</td>
+                              </tr>`;
+                            })
+                            .join("")
+                        : `<tr>
+                            <td colspan="6" style="text-align: center; font-style: italic; color: #94a3b8; padding: 6px;">
+                                ${language === "bn" ? "কোন প্রকার উপদ্রব সনাক্ত করা যায়নি।" : "No pest infestation incidence parameters recorded."}
+                            </td>
+                          </tr>`
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ==================== PAGE 2 ==================== -->
+    <div class="report-wrapper">
+        ${starWatermarkHtml}
+
+        <!-- Section 5 Card -->
+        <div class="slate-section-card">
+            <div class="indigo-dashed-heading">
+                5. CHEMICAL DOSAGES &amp; DILUTION DOSES REGISTERED
+            </div>
+            <table class="chem-table" style="font-family: 'Courier New', monospace;">
+                <thead>
+                    <tr>
+                        <th style="width: 45%; text-align: left;">CHEMICAL NAME</th>
+                        <th style="width: 30%; text-align: left;">DILUTION RATE</th>
+                        <th style="width: 25%; text-align: left;">QTY SPEC</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${
+                      report.chemicals && report.chemicals.length > 0
+                        ? report.chemicals
+                            .map(
+                              (chem: any) => `<tr>
+                                <td style="font-weight: 800; text-transform: uppercase;">${escapeHtml(chem.name)}</td>
+                                <td style="color: #334155; font-weight: 700;">${escapeHtml(chem.dilution || "10ml / 1 L")}</td>
+                                <td style="font-weight: 800; color: #0f172a;">${escapeHtml(chem.used || "100 ML")}</td>
+                              </tr>`,
+                            )
+                            .join("")
+                        : `<tr>
+                            <td colspan="3" style="text-align: center; font-style: italic; color: #94a3b8; padding: 8px;">
+                                ${language === "bn" ? "কোন প্রকার কেমিক্যাল উপাদান ব্যবহার করার প্রয়োজন হয়নি।" : "No chemical material usage parameters recorded for this schedule service."}
+                            </td>
+                          </tr>`
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Sanitation & Proofing Card -->
+        <div class="card-box" style="background-color: #FFFDF9; margin-bottom: 15px;">
+            <div class="cond-panel cond-panel-top">
+                <div class="cond-header-row">
+                    <span class="cond-title">SANITATION CONDITION:</span>
+                    <div class="cond-radios">
+                        ${(["poor", "satisfactory", "good"] as const)
+                          .map((opt) => {
+                            const isSel = safeSanitation === opt;
+                            const label = opt.charAt(0).toUpperCase() + opt.slice(1);
+                            return `<div style="display: flex; align-items: center; gap: 5px; color: ${isSel ? "#0f172a" : "#64748b"};">
+                                <span class="radio-circle">${isSel ? '<span class="radio-dot-em"></span>' : ""}</span>
+                                <span>${label}</span>
+                            </div>`;
+                          })
+                          .join("")}
+                    </div>
+                </div>
+                <div class="cond-remarks-box">${safeSanRemarks}</div>
+            </div>
+
+            <div class="cond-panel">
+                <div class="cond-header-row">
+                    <span class="cond-title">PROOFING CONDITION:</span>
+                    <div class="cond-radios">
+                        ${(["poor", "satisfactory", "good"] as const)
+                          .map((opt) => {
+                            const isSel = safeProofing === opt;
+                            const label = opt.charAt(0).toUpperCase() + opt.slice(1);
+                            return `<div style="display: flex; align-items: center; gap: 5px; color: ${isSel ? "#0f172a" : "#64748b"};">
+                                <span class="radio-circle">${isSel ? '<span class="radio-dot-in"></span>' : ""}</span>
+                                <span>${label}</span>
+                            </div>`;
+                          })
+                          .join("")}
+                    </div>
+                </div>
+                <div class="cond-remarks-box">${safeProRemarks}</div>
+            </div>
+        </div>
+
+        <!-- Section 6 Card -->
+        <div class="slate-section-card">
+            <div class="indigo-dashed-heading">
+                6. OPERATIONAL COMPLIANCE ADVISORIES / RECOMMENDATIONS
+            </div>
+            <div class="advisories-inner-card">
+                ${
+                  Array.isArray(report.recommendations) && report.recommendations.length > 0
+                    ? report.recommendations
+                        .map((rec: string) => `<div style="margin-bottom: 4px;">${escapeHtml(rec)}</div>`)
+                        .join("")
+                    : typeof report.recommendations === "string" && report.recommendations.trim()
+                      ? `<div>${escapeHtml(report.recommendations)}</div>`
+                      : `<div style="color: #64748b; font-style: italic;">Keep environmental water inlets airtight and sanitization channels active.</div>`
+                }
+            </div>
+        </div>
+
+        <!-- Section 7 (Optional Billing Card, rendered only if billing amount > 0) -->
+        ${
+          !isFreeBilling
+            ? `<div class="slate-section-card">
+                <div class="indigo-dashed-heading" style="color: #1e293b;">
+                    7. BILLING INVOICE REPORT SUMMARY
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; font-size: 9.5px;">
+                    <div style="background: #ffffff; padding: 7px 9px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                        <div style="font-size: 7.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">INVOICE SERIAL NO</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 800; color: #1e293b; margin-top: 3px;">${escapeHtml(report.billing?.invoiceNo || `PC-${report.id}`)}</div>
+                    </div>
+                    <div style="background: #ffffff; padding: 7px 9px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                        <div style="font-size: 7.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">SUBTOTAL AMOUNT</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 800; color: #1e293b; margin-top: 3px;">${escapeHtml(report.billing?.amount || 0)} AED</div>
+                    </div>
+                    <div style="background: #ffffff; padding: 7px 9px; border-radius: 6px; border: 1px solid #cbd5e1;">
+                        <div style="font-size: 7.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">TAX (5.0% GST)</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 700; color: #64748b; margin-top: 3px;">${escapeHtml(report.billing?.vat || 0)} AED</div>
+                    </div>
+                    <div style="background: #ecfdf5; padding: 7px 9px; border-radius: 6px; border: 1px solid #6ee7b7;">
+                        <div style="font-size: 7.5px; font-weight: 900; color: #047857; text-transform: uppercase;">TOTAL SECURE CHARGE</div>
+                        <div style="font-family: 'Courier New', monospace; font-weight: 900; color: #065f46; font-size: 11px; margin-top: 3px;">${escapeHtml(report.billing?.total || 0)} AED</div>
+                    </div>
+                </div>
+            </div>`
+            : ""
+        }
+
+        <!-- Section 8 Signature Block -->
+        <div class="sig-block">
+            <div class="sig-heading">8. OFFICIAL STAMP &amp; SEAL RECOGNITION</div>
+            <div class="sig-grid">
+                <div>
+                    <div style="font-size: 8px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 4px;">CLIENT SEAL / SIGNATURE</div>
+                    <div class="sig-box">
+                        ${
+                          report.signatures?.client
+                            ? `<img src="${report.signatures.client}" alt="Client signature" />`
+                            : `<span style="color: #cbd5e1; font-size: 8.5px; font-family: 'Courier New', monospace;">[ Clinician Representative ]</span>`
+                        }
+                    </div>
+                    <div style="font-size: 9px; font-weight: 800; color: #1e293b; margin-top: 4px;">${escapeHtml(report.contactPerson || "Authorized Officer")}</div>
+                </div>
+                <div>
+                    <div style="font-size: 8px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 4px;">ENGINEER &amp; TECHNICIAN SIGNATURE</div>
+                    <div class="sig-box">
+                        ${
+                          report.signatures?.technician || report.signatures?.supervisor
+                            ? `<img src="${report.signatures.technician || report.signatures.supervisor}" alt="Engineer signature" />`
+                            : `<span style="background: #f0f9ff; color: #0369a1; font-size: 8.5px; font-weight: 700; padding: 4px 10px; border-radius: 4px; border: 1px solid #e0f2fe;">CERTIFIED OPERATOR</span>`
+                        }
+                    </div>
+                    <div style="font-size: 9px; font-weight: 700; color: #1e293b; margin-top: 4px;">AL WAFA Specialist</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer Letterhead -->
+        <div class="footer-letterhead">
+            <p style="margin: 0;">Tel: 04-2959731, Fax: 04-2959732, P.O Box: 181244, Deira, Dubai - United Arab Emirates</p>
+            <p style="margin: 2px 0 0 0; color: #ED1C24;">E-mail: pestcontrol@alwafagroupuae.com, wafastaruae@yahoo.com | Website: www.alwafagroupuae.com</p>
+        </div>
+    </div>
+</body>
+</html>`;
+
+  return htmlContent;
+};
+
 export const getReportPdfFilename = (report: any): string => {
   if (!report) return "Report";
   let facilityNameStr = "Report";
@@ -1877,6 +2911,74 @@ export const generateBulkReportsHTML = (reports: any[], language: string): strin
         ${allStyles}
         
         /* Strict page-break between every 2-page .report-wrapper and engineering report in bulk mode */
+        @media print {
+            .report-wrapper:not(:last-of-type),
+            .engineering-report-wrapper:not(:last-of-type),
+            .page-sheet.page-2-sheet:not(:last-of-type) {
+                page-break-after: always !important;
+                break-after: page !important;
+            }
+            .report-wrapper:last-of-type,
+            .engineering-report-wrapper:last-of-type,
+            .page-sheet.page-2-sheet:last-of-type {
+                page-break-after: avoid !important;
+                break-after: avoid !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    ${combinedBody}
+    </body>
+</html>`;
+};
+
+export const generateBulkBrowserPrintReportsHTML = (reports: any[], language: string): string => {
+  if (reports.length === 0) return "";
+
+  const stylesSet = new Set<string>();
+  let combinedBody = "";
+
+  reports.forEach((report, index) => {
+    if (!report) return;
+    const isEng = !!report.rawEngineeringData;
+    const content = isEng
+      ? generateEngineeringHTML(report.rawEngineeringData, language)
+      : generateBrowserPrintReportHTML(report, language);
+
+    let pos = 0;
+    while (true) {
+      const styleStart = content.indexOf("<style>", pos);
+      if (styleStart === -1) break;
+      const styleEnd = content.indexOf("</style>", styleStart);
+      if (styleEnd === -1) break;
+      const styleCss = content.substring(styleStart + 7, styleEnd);
+      stylesSet.add(styleCss);
+      pos = styleEnd + 8;
+    }
+
+    const bodyStart = content.indexOf("<body>");
+    const bodyEnd = content.lastIndexOf("</body>");
+    if (bodyStart !== -1 && bodyEnd !== -1) {
+      const bodyHtml = content.substring(bodyStart + 6, bodyEnd);
+      combinedBody += `
+        <!-- REPORT ${index + 1} START -->
+        ${bodyHtml}
+        <!-- REPORT ${index + 1} END -->
+      `;
+    }
+  });
+
+  const allStyles = Array.from(stylesSet).join("\n");
+
+  return `<!DOCTYPE html>
+<html lang="${language}">
+<head>
+    <meta charset="UTF-8">
+    <title>${language === "bn" ? "সম্মিলিত রিপোর্ট" : "Combined Reports"}</title>
+    <style>
+        ${allStyles}
+        
         @media print {
             .report-wrapper:not(:last-of-type),
             .engineering-report-wrapper:not(:last-of-type),

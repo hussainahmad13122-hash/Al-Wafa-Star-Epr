@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Printer, X, ChevronUp, ChevronDown, Download } from "lucide-react";
 import { ReportItem } from "../types";
 import {
-  generateBulkReportsHTML,
+  generateBrowserPrintReportHTML,
+  generateBulkBrowserPrintReportsHTML,
   generateEngineeringHTML,
   generateReportHTML,
   getReportPdfFilename,
@@ -1143,7 +1144,12 @@ export default function StackedPdfViewerModal({
   const handleDownloadAllDirect = async () => {
     if (reports.length === 0 || isDownloadingBatch || isPrintingAll) return;
     if (reports.length === 1) {
-      await handlePrintSingle(reports[0]);
+      const single = reports[0];
+      const isEng = !!(single as any).rawEngineeringData;
+      const html = isEng
+        ? generateEngineeringHTML((single as any).rawEngineeringData, language)
+        : generateReportHTML(single, language);
+      await printHTMLContent(html, getReportPdfFilename(single));
       return;
     }
     setIsDownloadingBatch(true);
@@ -1165,7 +1171,7 @@ export default function StackedPdfViewerModal({
       if (reports.length === 1) {
         await handlePrintSingle(reports[0]);
       } else {
-        const bulkHtml = generateBulkReportsHTML(reports, language);
+        const bulkHtml = generateBulkBrowserPrintReportsHTML(reports, language);
         await printHTMLContent(bulkHtml, title);
       }
     } finally {
@@ -1177,7 +1183,7 @@ export default function StackedPdfViewerModal({
     const isEng = !!(report as any).rawEngineeringData;
     const html = isEng
       ? generateEngineeringHTML((report as any).rawEngineeringData, language)
-      : generateReportHTML(report, language);
+      : generateBrowserPrintReportHTML(report, language);
     await printHTMLContent(html, getReportPdfFilename(report));
   };
 

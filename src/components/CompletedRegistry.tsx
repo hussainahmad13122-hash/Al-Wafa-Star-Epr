@@ -17,7 +17,7 @@ import {
   FolderDown,
   FileUp
 } from "lucide-react";
-import { generateReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
+import { generateReportHTML, generateBrowserPrintReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
 import PdfReportImportHub from "./PdfReportImportHub";
 import {
   exportSelectedReportsBatch,
@@ -503,7 +503,7 @@ export default function CompletedRegistry({
       const isEngineering = !!activeReportDetails.rawEngineeringData;
       const contentHtml = isEngineering
         ? generateEngineeringHTML(activeReportDetails.rawEngineeringData, language)
-        : generateReportHTML(activeReportDetails, language);
+        : generateBrowserPrintReportHTML(activeReportDetails, language);
       const filename = getReportPdfFilename(activeReportDetails);
       await printHTMLContent(contentHtml, filename);
     } catch (e) {

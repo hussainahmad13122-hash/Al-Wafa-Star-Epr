@@ -12,7 +12,7 @@ import {
   FileUp
 } from "lucide-react";
 import { ReportItem, LocationRegistryItem } from "../types";
-import { generateReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
+import { generateReportHTML, generateBrowserPrintReportHTML, generateEngineeringHTML, printHTMLContent, getReportPdfFilename } from "./ClientDirectory";
 import EngineeringReport from "./EngineeringReport";
 import PdfReportImportHub from "./PdfReportImportHub";
 import { getDocuments, subscribeCollection } from "../localDatabase";
@@ -295,12 +295,29 @@ export default function CustomServiceModule({ language, isDark, reports = [], lo
     }
   };
 
-  const triggerPrintDoc = async () => {
+  const handleDownloadSingleModalPDF = async () => {
     if (!activeReportDetails) return;
 
     setSimulatedPrint(true);
     try {
       await downloadFullReportPDF(activeReportDetails);
+    } finally {
+      setSimulatedPrint(false);
+    }
+  };
+
+  const triggerPrintDoc = async () => {
+    if (!activeReportDetails) return;
+
+    setSimulatedPrint(true);
+    try {
+      const contentHtml = activeReportDetails.rawEngineeringData
+        ? generateEngineeringHTML(activeReportDetails.rawEngineeringData, language)
+        : generateBrowserPrintReportHTML(activeReportDetails, language);
+      const filename = getReportPdfFilename(activeReportDetails);
+      await printHTMLContent(contentHtml, filename);
+    } catch (e) {
+      console.error(e);
     } finally {
       setSimulatedPrint(false);
     }
@@ -860,7 +877,7 @@ export default function CustomServiceModule({ language, isDark, reports = [], lo
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={triggerPrintDoc}
+                    onClick={handleDownloadSingleModalPDF}
                     disabled={simulatedPrint}
                     className="px-4 py-2 bg-[#10B981] hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition duration-150 shadow border border-emerald-500/30"
                   >
