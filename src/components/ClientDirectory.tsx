@@ -42,6 +42,7 @@ import {
 import {
   getStoreValue,
   saveStoreValue,
+  saveDocument,
   deleteDocument,
   subscribeStoreValue,
 } from "../localDatabase";
@@ -230,7 +231,7 @@ export const generateBrowserPrintReportHTML = (report: any, language: string) =>
         .header-box {
             background-color: #ffffff;
             border: 1px solid #1e293b;
-            padding: 9px 12px;
+            padding: 18px 14px 16px 14px;
             margin-bottom: 9px;
             position: relative;
             z-index: 10;
@@ -238,7 +239,7 @@ export const generateBrowserPrintReportHTML = (report: any, language: string) =>
         .meta-col {
             display: flex;
             flex-direction: column;
-            gap: 3px;
+            gap: 7px;
         }
         .meta-row {
             display: flex;
@@ -259,7 +260,7 @@ export const generateBrowserPrintReportHTML = (report: any, language: string) =>
             font-family: "Courier New", monospace;
             text-align: center;
             font-size: 10px;
-            padding: 2px 6px;
+            padding: 3.5px 6px;
             color: #dc2626;
             font-weight: 700;
             border: 1px solid #fca5a5;
@@ -272,7 +273,7 @@ export const generateBrowserPrintReportHTML = (report: any, language: string) =>
             font-family: "Courier New", monospace;
             text-align: center;
             font-size: 10px;
-            padding: 2px 6px;
+            padding: 3.5px 6px;
             color: #0f172a;
             font-weight: 700;
             border: 1px solid #cbd5e1;
@@ -286,7 +287,8 @@ export const generateBrowserPrintReportHTML = (report: any, language: string) =>
             justify-content: space-between;
             align-items: center;
             gap: 10px;
-            padding-bottom: 7px;
+            padding-top: 6px;
+            padding-bottom: 18px;
             border-bottom: 1px solid #cbd5e1;
         }
         .brand-block-stacked {
@@ -298,32 +300,32 @@ export const generateBrowserPrintReportHTML = (report: any, language: string) =>
         }
         .brand-ar {
             font-family: Georgia, serif;
-            font-size: 13px;
+            font-size: 14px;
             font-weight: 700;
             color: #020617;
-            line-height: 1.15;
+            line-height: 1.2;
         }
         .brand-en-line {
             display: flex;
             align-items: baseline;
             gap: 5px;
-            margin-top: 1px;
+            margin-top: 3px;
         }
         .brand-main {
             font-family: "Courier New", monospace;
-            font-size: 12px;
+            font-size: 12.5px;
             font-weight: 900;
             color: #ED1C24;
         }
         .brand-sub {
             font-family: Arial, Helvetica, sans-serif;
-            font-size: 10px;
+            font-size: 10.5px;
             font-weight: 700;
             color: #ED1C24;
         }
         .division-pill {
             display: inline-block;
-            margin-top: 3px;
+            margin-top: 5px;
             background-color: #0f172a;
             color: #facc15;
             font-family: "Courier New", monospace;
@@ -332,7 +334,7 @@ export const generateBrowserPrintReportHTML = (report: any, language: string) =>
             text-transform: uppercase;
             letter-spacing: 0.06em;
             border-radius: 9999px;
-            padding: 2px 10px;
+            padding: 3px 12px;
         }
         .title-strip {
             width: 100%;
@@ -340,11 +342,11 @@ export const generateBrowserPrintReportHTML = (report: any, language: string) =>
             color: #ffffff;
             font-family: Georgia, serif;
             font-weight: 700;
-            font-size: 11.5px;
+            font-size: 12px;
             text-transform: uppercase;
             letter-spacing: 0.08em;
-            padding: 4px 0;
-            margin-top: 6px;
+            padding: 6px 0;
+            margin-top: 12px;
             text-align: center;
         }
 
@@ -2791,6 +2793,71 @@ export default function ClientDirectory({
     });
   };
 
+  const handleSaveStackedReport = (updatedReport: ReportItem) => {
+    if (isVisitor) {
+      alert(language === "bn" ? "ভিজিটর মোডে এই কাজ করার অনুমতি নেই!" : "Read-only mode");
+      return;
+    }
+
+    const rawEng = (updatedReport as any).rawEngineeringData;
+    const isEngReport = !!rawEng || engineeringReports.some((eng) => eng.id === updatedReport.id);
+
+    if (isEngReport) {
+      const nextEng = engineeringReports.map((eng) =>
+        eng.id === updatedReport.id
+          ? {
+              ...eng,
+              ...(rawEng || {}),
+              clientName: updatedReport.facilityName || eng.clientName,
+              emirate: updatedReport.emirate || eng.emirate,
+              date: updatedReport.dateOfOperation || eng.date,
+              reportNo: updatedReport.slNo || updatedReport.ticketNo || eng.reportNo,
+              engineerName: updatedReport.contactPerson || eng.engineerName,
+            }
+          : eng,
+      );
+      setEngineeringReports(nextEng);
+      localStorage.setItem("ALW_ENGINEERING_REPORTS", JSON.stringify(nextEng));
+      const matchedEng = nextEng.find((eng) => eng.id === updatedReport.id);
+      if (matchedEng) {
+        saveDocument("engineeringReports", updatedReport.id, matchedEng).catch((err) =>
+          console.warn("Failed to save engineering report:", err),
+        );
+      }
+    } else if (onUpdateReports) {
+      const existsInReports = reports.some((r) => r.id === updatedReport.id);
+      const nextReports = existsInReports
+        ? reports.map((r) => (r.id === updatedReport.id ? updatedReport : r))
+        : [updatedReport, ...reports];
+      onUpdateReports(nextReports);
+    }
+
+    if (previewReport && previewReport.id === updatedReport.id) {
+      setPreviewReport(updatedReport);
+    }
+  };
+
+  const hasAutoOpenedStackedRef = useRef(false);
+
+  useEffect(() => {
+    if (hasAutoOpenedStackedRef.current) return;
+    if (activeSubTab !== "excel") return;
+    const orderedAll = getAllSortedLedgerReports();
+    if (orderedAll.length > 0) {
+      hasAutoOpenedStackedRef.current = true;
+      handleOpenStackedViewer(
+        selectedEmirate === "ALL"
+          ? language === "bn"
+            ? `সকল অপারেশনাল PDF (${orderedAll.length})`
+            : `All Operational PDFs (${orderedAll.length})`
+          : language === "bn"
+            ? `${selectedEmirate} সকল PDF (${orderedAll.length})`
+            : `${selectedEmirate} Stacked PDFs (${orderedAll.length})`,
+        orderedAll,
+      );
+    }
+  }, [activeSubTab, activeExcelReports.length]);
+
   return (
     <div id="admin-location-ledger-view" className="space-y-6 pb-12">
       {/* Top Banner and Tabs Card */}
@@ -2943,835 +3010,58 @@ export default function ClientDirectory({
         </div>
       )}
 
-      {/* RENDER VIEW TAB 2: EXCEL LEDGER Direct spreadsheet */}
+      {/* RENDER VIEW TAB 2: DIRECT STACKED PDF VIEW LAUNCHER */}
       {activeSubTab === "excel" && (
         <div className="space-y-6 animate-fade-in font-sans text-xs">
-          {/* Quick instructions widget */}
-          <div className="p-4 bg-slate-900 border border-slate-800 rounded-2xl text-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 font-medium">
-            <div className="space-y-1">
-              <p className="text-[#10B981] font-bold flex items-center gap-1.5">
-                <span>⚡</span>
+          <div className="p-5 sm:p-6 bg-slate-900 border border-slate-800 rounded-2xl text-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
+            <div className="space-y-1.5">
+              <p className="text-[#10B981] font-black text-sm flex items-center gap-2">
+                <Eye className="w-4 h-4 shrink-0" />
                 <span>
                   {language === "bn"
-                    ? "এক্সেল ডাইরেক্ট অপারেশনাল লেজার সক্রিয়"
-                    : "Dynamic Operations Ledger Spreadsheet Active"}
+                    ? "ডাইরেক্ট স্ট্যাকড PDF ভিউ সক্রিয়"
+                    : "Direct Stacked PDF View Ready"}
                 </span>
               </p>
-              <p className="text-[11px] text-slate-400 leading-relaxed font-sans">
+              <p className="text-xs text-slate-400 leading-relaxed">
                 {language === "bn"
-                  ? "১. হসপিটাল/ক্লিনিক নামের ঘরে ক্লিক করলে সাজেশন্স পাবেন, ইচ্ছামত টাইপও করতে পারবেন। ২. কাজ করার তারিখ বদল করলে পরবর্তী মেয়াদ ৩০ দিন স্বয়ংক্রিয়ভাবে বৃদ্ধি পাবে। ৩. টাকার ঘরের ৩টি অপশন: ব্লাঙ্ক (ফাঁকা), No (ফ্রি), এবং কাস্টম পেইড (সবুজ রং)। ৪. প্রতিটি আমিরাত স্টেটের সিরিয়াল নং আলাদাভাবে হিসাব করা হয়।"
-                  : "1. Click inside Facility Name to select from suggestions or custom type. 2. Modifying operations date auto-shifts due expiry by 30 days. 3. Three cash options: Blank, No Charge (No), or Custom Paid Cash (Emerald Green)."}
+                  ? `মোট ${activeExcelReports.length}টি অপারেশনাল রিপোর্ট সর্বশেষ রিপোর্ট দিয়ে শুরু করে একসাথে দেখুন, মাস/এমিরেট/সার্চ দিয়ে ফিল্টার করুন এবং PDF ডাউনলোড বা প্রিন্ট করুন।`
+                  : `Inspect all ${activeExcelReports.length} operational reports starting from the newest report, filter by Month, Emirate, or Search, and download or print PDFs directly.`}
               </p>
             </div>
+
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {isDeleteSelectionMode ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={isBatchExporting}
-                    onClick={() => {
-                      setIsDeleteSelectionMode(false);
-                      setSelectedReportIds([]);
-                    }}
-                    className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-750 disabled:opacity-50 text-slate-350 hover:text-white font-bold rounded-xl transition cursor-pointer text-xs flex items-center gap-1.5 border border-slate-700"
-                  >
-                    ✕ {language === "bn" ? "মোড বাতিল" : "Close"}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isBatchExporting || activeExcelReports.length === 0}
-                    onClick={() => {
-                      const allVisibleIds = Array.from(new Set(activeExcelReports.map((r) => r.id)));
-                      const allSelected =
-                        allVisibleIds.length > 0 &&
-                        allVisibleIds.every((id) => selectedReportIds.includes(id));
-                      setSelectedReportIds(allSelected ? [] : allVisibleIds);
-                    }}
-                    className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-emerald-300 font-bold rounded-xl transition cursor-pointer text-xs flex items-center gap-1.5 border border-emerald-500/30"
-                  >
-                    {activeExcelReports.length > 0 &&
-                    activeExcelReports.every((r) => selectedReportIds.includes(r.id))
-                      ? language === "bn"
-                        ? "সব বাতিল"
-                        : "Deselect All"
-                      : language === "bn"
-                        ? `সব সিলেক্ট (${activeExcelReports.length})`
-                        : `Select All (${activeExcelReports.length})`}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={selectedReportIds.length === 0 || isBatchExporting}
-                    onClick={() => handleBulkDownloadPDFs("folder")}
-                    className={`px-4 py-2.5 font-black text-xs rounded-xl transition flex items-center gap-1.5 shadow-lg ${
-                      selectedReportIds.length > 0 && !isBatchExporting
-                        ? "bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30 cursor-pointer border border-indigo-500"
-                        : "bg-slate-850 text-slate-500 cursor-not-allowed border border-slate-800"
-                    }`}
-                  >
-                    <FolderDown className="w-3.5 h-3.5" />
-                    <span>
-                      {language === "bn" ? "ফোল্ডারে সেভ" : "Save to Folder"}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={selectedReportIds.length === 0 || isBatchExporting}
-                    onClick={() => handleBulkDownloadPDFs("download")}
-                    className={`px-4 py-2.5 font-black text-xs rounded-xl transition flex items-center gap-1.5 shadow-lg ${
-                      selectedReportIds.length > 0 && !isBatchExporting
-                        ? "bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30 cursor-pointer border border-emerald-500"
-                        : "bg-slate-850 text-slate-500 cursor-not-allowed border border-slate-800"
-                    }`}
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>
-                      {language === "bn"
-                        ? selectedReportIds.length > 0
-                          ? `আলাদা PDF ডাউনলোড (${new Set(selectedReportIds).size})`
-                          : "PDF ডাউনলোড"
-                        : selectedReportIds.length > 0
-                          ? `Download Selected PDFs (${new Set(selectedReportIds).size})`
-                          : "Download Selected PDFs"}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={selectedReportIds.length === 0 || isBatchExporting}
-                    onClick={() => {
-                      const uniqueIds = Array.from(new Set(selectedReportIds));
-                      const selectedSet = new Set(uniqueIds);
-                      const orderedSelected = getAllSortedLedgerReports().filter((r) =>
-                        selectedSet.has(r.id),
-                      );
-                      handleOpenStackedViewer(
-                        language === "bn"
-                          ? `নির্বাচিত PDF স্ক্রল ভিউ (${orderedSelected.length})`
-                          : `Selected Stacked PDFs (${orderedSelected.length})`,
-                        orderedSelected,
-                      );
-                    }}
-                    className={`px-4 py-2.5 font-black text-xs rounded-xl transition flex items-center gap-1.5 shadow-lg ${
-                      selectedReportIds.length > 0 && !isBatchExporting
-                        ? "bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/25 cursor-pointer border border-amber-400"
-                        : "bg-slate-850 text-slate-500 cursor-not-allowed border border-slate-800"
-                    }`}
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>
-                      {language === "bn"
-                        ? selectedReportIds.length > 0
-                          ? `একসাথে দেখুন (${new Set(selectedReportIds).size})`
-                          : "একসাথে দেখুন"
-                        : selectedReportIds.length > 0
-                          ? `View Stacked (${new Set(selectedReportIds).size})`
-                          : "View Stacked"}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={selectedReportIds.length === 0 || isBatchExporting}
-                    onClick={() => setShowBulkDeleteConfirm(true)}
-                    className={`px-4 py-2.5 font-black text-xs rounded-xl transition flex items-center gap-1.5 shadow-lg ${
-                      selectedReportIds.length > 0 && !isBatchExporting
-                        ? "bg-rose-650 hover:bg-red-500 text-white shadow-rose-600/30 cursor-pointer border border-rose-500"
-                        : "bg-slate-850 text-slate-500 cursor-not-allowed border border-slate-800"
-                    }`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>
-                      {language === "bn"
-                        ? selectedReportIds.length > 0
-                          ? `নির্বাচিত ${new Set(selectedReportIds).size}টি মুছুন`
-                          : "সিলেক্ট করুন"
-                        : selectedReportIds.length > 0
-                          ? `Delete Selected (${new Set(selectedReportIds).size})`
-                          : "Delete Selected"}
-                    </span>
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={activeExcelReports.length === 0}
-                    onClick={() => {
-                      const orderedAll = getAllSortedLedgerReports();
-                      handleOpenStackedViewer(
-                        selectedEmirate === "ALL"
-                          ? language === "bn"
-                            ? `সকল অপারেশনাল PDF (${orderedAll.length})`
-                            : `All Operational PDFs (${orderedAll.length})`
-                          : language === "bn"
-                            ? `${selectedEmirate} সকল PDF (${orderedAll.length})`
-                            : `${selectedEmirate} Stacked PDFs (${orderedAll.length})`,
-                        orderedAll,
-                      );
-                    }}
-                    className={`px-4 py-2.5 font-black rounded-xl border transition flex items-center gap-1.5 text-xs shadow-sm ${
-                      activeExcelReports.length > 0
-                        ? "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/35 cursor-pointer hover:scale-[1.01]"
-                        : "bg-slate-850 text-slate-500 border-slate-800 cursor-not-allowed"
-                    }`}
-                    title={
-                      language === "bn"
-                        ? "সব PDF একটার পর একটা স্ক্রল করে দেখুন"
-                        : "Open all PDFs stacked vertically for continuous scroll inspection"
-                    }
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>
-                      {language === "bn"
-                        ? `📄 সব PDF দেখুন (${activeExcelReports.length})`
-                        : `📄 Stacked PDFs (${activeExcelReports.length})`}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsDeleteSelectionMode(true);
-                      setSelectedReportIds([]);
-                    }}
-                    className="px-4 py-2.5 bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 hover:text-indigo-350 font-black rounded-xl border border-indigo-500/25 transition flex items-center gap-1.5 cursor-pointer text-xs shadow-sm shadow-indigo-600/5 hover:scale-[1.01]"
-                    title={
-                      language === "bn"
-                        ? "একাধিক রো সিলেক্ট করে ডিলিট বা ডাউনলোড করুন"
-                        : "Enable selection mode to delete or download multiple rows"
-                    }
-                  >
-                    <Layers className="w-3.5 h-3.5 text-indigo-550" />
-                    <span>
-                      {language === "bn"
-                        ? "⚙️ একাধিক সিলেক্ট করুন"
-                        : "⚙️ Select Multiple"}
-                    </span>
-                  </button>
-                </>
-              )}
-
               <button
+                type="button"
+                disabled={activeExcelReports.length === 0}
                 onClick={() => {
-                  const defaultEmirateName =
-                    selectedEmirate === "ALL" ? "Dubai" : selectedEmirate;
-                  handleExcelAddRow(defaultEmirateName);
+                  const orderedAll = getAllSortedLedgerReports();
+                  handleOpenStackedViewer(
+                    selectedEmirate === "ALL"
+                      ? language === "bn"
+                        ? `সকল অপারেশনাল PDF (${orderedAll.length})`
+                        : `All Operational PDFs (${orderedAll.length})`
+                      : language === "bn"
+                        ? `${selectedEmirate} সকল PDF (${orderedAll.length})`
+                        : `${selectedEmirate} Stacked PDFs (${orderedAll.length})`,
+                    orderedAll,
+                  );
                 }}
-                className="px-4 py-2.5 bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-black rounded-xl transition shrink-0 cursor-pointer shadow-lg shadow-emerald-500/20 text-xs"
+                className={`px-5 py-3 font-black rounded-xl border transition flex items-center gap-2 text-xs shadow-lg ${
+                  activeExcelReports.length > 0
+                    ? "bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-400 cursor-pointer hover:scale-[1.01]"
+                    : "bg-slate-850 text-slate-500 border-slate-800 cursor-not-allowed"
+                }`}
               >
-                ➕ {language === "bn" ? "নতুন রো যোগ করুন" : "Add Facility Row"}
+                <Eye className="w-4 h-4" />
+                <span>
+                  {language === "bn"
+                    ? `📄 স্ট্যাকড ভিউ দেখুন (${activeExcelReports.length})`
+                    : `📄 Open Stacked View (${activeExcelReports.length})`}
+                </span>
               </button>
             </div>
           </div>
-
-          {/* DYNAMIC MULTI-SELECT ACTIVE BANNER */}
-          {isDeleteSelectionMode && (
-            <div className="p-3.5 bg-indigo-950/30 border border-indigo-500/25 rounded-2xl text-xs text-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0 block"></span>
-                <span className="font-semibold text-[11px]">
-                  {language === "bn"
-                    ? "মাল্টি-সিলেক্ট মোড সক্রিয়: এক ক্লিকে আলাদা PDF ডাউনলোড, ফোল্ডারে সেভ বা ডিলিট করতে নিচের বক্সে টিক দিন।"
-                    : "Multi-Select Mode Active: Tick rows below or use Select All to export separate PDFs, save to a folder, or delete entries."}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-                <span className="text-[10px] bg-indigo-900/50 text-indigo-100 border border-indigo-500/30 px-2.5 py-1 rounded-lg font-bold font-mono">
-                  {language === "bn"
-                    ? `নির্বাচিত: ${new Set(selectedReportIds).size} টি`
-                    : `Selected: ${new Set(selectedReportIds).size}`}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* LIVE BATCH PDF PROGRESS BAR */}
-          {isBatchExporting && batchStatus && (
-            <div className="p-4 bg-emerald-950/35 border border-emerald-500/30 rounded-2xl text-emerald-100 flex flex-col gap-2.5 animate-fade-in">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold min-w-0">
-                  <span className="w-2.5 h-2.5 bg-emerald-400 rounded-full animate-ping shrink-0" />
-                  <span className="truncate">
-                    {batchStatus.mode === "folder"
-                      ? language === "bn"
-                        ? `সেভ হচ্ছে ${batchStatus.current} / ${batchStatus.total}: ${batchStatus.filename}`
-                        : `Saving ${batchStatus.current} of ${batchStatus.total}: ${batchStatus.filename}`
-                      : language === "bn"
-                        ? `ডাউনলোড হচ্ছে ${batchStatus.current} / ${batchStatus.total}: ${batchStatus.filename}`
-                        : `Downloading ${batchStatus.current} of ${batchStatus.total}: ${batchStatus.filename}`}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCancelBatchExport}
-                  className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[10.5px] font-black cursor-pointer transition active:scale-95 shrink-0"
-                >
-                  {language === "bn" ? "বাতিল করুন" : "Cancel"}
-                </button>
-              </div>
-              <div className="w-full h-2 rounded-full overflow-hidden bg-slate-800">
-                <div
-                  className="h-full bg-emerald-500 transition-all duration-300"
-                  style={{ width: `${Math.round((batchStatus.current / Math.max(1, batchStatus.total)) * 100)}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {batchNotice && !isBatchExporting && (
-            <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/25 rounded-2xl text-emerald-300 text-xs font-bold flex items-center gap-2 animate-fade-in">
-              <span className="w-2 h-2 bg-emerald-400 rounded-full shrink-0" />
-              <span>{batchNotice}</span>
-            </div>
-          )}
-
-          {/* Grouped state Tables to maintain individual state serials */}
-          {[
-            "Ajman",
-            "Dubai",
-            "Sharjah",
-            "Umm Al Quwain",
-            "Ras Al Khaimah",
-            "Fujairah",
-            "Abu Dhabi",
-          ]
-            .filter((state) => {
-              if (hasRegionalRestriction) {
-                return userAllowedEmirates.some(
-                  (e) => e.toLowerCase() === state.toLowerCase()
-                );
-              }
-              return true;
-            })
-            .filter(
-              (state) =>
-                selectedEmirate === "ALL" ||
-                selectedEmirate.toLowerCase() === state.toLowerCase(),
-            )
-            .map((emirateState) => {
-              const stateReports = activeExcelReports.filter(
-                (r) =>
-                  (r.emirate || "").toLowerCase() ===
-                  emirateState.toLowerCase(),
-              );
-              if (stateReports.length === 0) return null;
-
-              const sortedStateReports = sortLedgerStateReports(stateReports);
-
-              return (
-                <div
-                  key={emirateState}
-                  className="bg-[#1E293B]/40 border border-[#334155] rounded-2xl p-4 shadow-sm space-y-3"
-                >
-                  <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-700/60 pb-2">
-                    <h3 className="text-xs font-black text-emerald-400 tracking-wide flex items-center gap-1.5 uppercase">
-                      <span className="text-xs">📍</span>
-                      <span>{emirateState} Operational Ledger</span>
-                      <span className="text-[9px] bg-slate-800 text-[#10B981] font-mono border border-[#10B981]/25 py-0.5 px-2 rounded-full">
-                        {stateReports.length}{" "}
-                        {stateReports.length === 1 ? "Line Item" : "Line Items"}
-                      </span>
-                    </h3>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleOpenStackedViewer(
-                            language === "bn"
-                              ? `${emirateState} — সকল PDF (${sortedStateReports.length})`
-                              : `${emirateState} Stacked PDFs (${sortedStateReports.length})`,
-                            sortedStateReports,
-                          )
-                        }
-                        className="px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 hover:text-amber-200 rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer border border-amber-500/30"
-                        title={
-                          language === "bn"
-                            ? `${emirateState}-এর সব PDF একটার পর একটা স্ক্রল করে দেখুন`
-                            : `View all ${emirateState} PDFs stacked for continuous scrolling`
-                        }
-                      >
-                        <Eye className="w-3 h-3" />
-                        <span>
-                          {language === "bn"
-                            ? `সব PDF দেখুন (${sortedStateReports.length})`
-                            : `View Stacked (${sortedStateReports.length})`}
-                        </span>
-                      </button>
-
-                      <button
-                        onClick={() => handleExcelAddRow(emirateState)}
-                        className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-[10px] font-bold transition flex items-center gap-1 cursor-pointer border border-slate-700"
-                      >
-                        ➕ Add Entry ({emirateState})
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Spreadsheet Grid container */}
-                  <div className="overflow-x-auto rounded-xl border border-slate-800">
-                    <table className="w-full text-slate-200 text-left border-collapse table-auto text-[9.5px] font-medium min-w-[700px]">
-                      <thead>
-                        <tr className="bg-slate-950 text-slate-400 font-mono text-[8px] uppercase tracking-wider border-b border-slate-800">
-                          {isDeleteSelectionMode && (
-                            <th className="py-2 px-1 border-r border-slate-800 w-[30px] text-center">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  stateReports.length > 0 &&
-                                  stateReports.every((r) =>
-                                    selectedReportIds.includes(r.id),
-                                  )
-                                }
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  if (checked) {
-                                    const newSelections = Array.from(
-                                      new Set([
-                                        ...selectedReportIds,
-                                        ...stateReports.map((r) => r.id),
-                                      ]),
-                                    );
-                                    setSelectedReportIds(newSelections);
-                                  } else {
-                                    const newSelections =
-                                      selectedReportIds.filter(
-                                        (id) =>
-                                          !stateReports.some(
-                                            (r) => r.id === id,
-                                          ),
-                                      );
-                                    setSelectedReportIds(newSelections);
-                                  }
-                                }}
-                                className="rounded cursor-pointer accent-[#10B981]"
-                              />
-                            </th>
-                          )}
-                          <th className="py-2 px-1 border-r border-slate-800 w-[26px] text-center">
-                            (#)
-                          </th>
-                          <th className="py-2 px-1 border-r border-slate-800 w-[124px]">
-                            {language === "bn" ? "ক্লিনিক নাম" : "Clinic Name"}
-                          </th>
-                          <th className="py-2 px-1 border-r border-slate-800 w-[76px]">
-                            {language === "bn" ? "কাজের অবস্থা" : "Status"}
-                          </th>
-                          <th className="py-2 px-1 border-r border-slate-800 w-[92px]">
-                            {language === "bn" ? "কাজের তারিখ" : "Work Date"}
-                          </th>
-                          <th className="py-2 px-1 border-r border-slate-800 w-[92px]">
-                            {language === "bn"
-                              ? "পরবর্তী মেয়াদ"
-                              : "Next Due (30d)"}
-                          </th>
-                          <th className="py-2 px-1 border-r border-slate-800 w-[76px]">
-                            {language === "bn" ? "বাকি দিন" : "Days Left"}
-                          </th>
-                          <th className="py-2 px-1 border-r border-slate-800 w-[82px]">
-                            {language === "bn" ? "বিলিং" : "Billing"}
-                          </th>
-                          <th className="py-2 px-1 border-r border-slate-800 w-[84px] text-center">
-                            {language === "bn" ? "ডাউনলোড" : "Download"}
-                          </th>
-                          <th className="py-2 px-1 text-center w-[50px]">
-                            Actions
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800">
-                        {sortedStateReports.map((report, idx) => {
-                          const isReadonly =
-                            report.workStatus === "Completed" &&
-                            report.reportText !==
-                              "Automated service report logged on spreadsheet level.";
-
-                          const amountValue = report.billing?.amount ?? "";
-                          let pricingOption = "blank";
-                          if (amountValue === "No" || amountValue === "no") {
-                            pricingOption = "no";
-                          } else if (
-                            amountValue !== "" &&
-                            !isNaN(Number(amountValue))
-                          ) {
-                            pricingOption = "paid";
-                          }
-
-                          return (
-                            <tr
-                              key={`${report.id}-${idx}`}
-                              className="hover:bg-slate-800/40 bg-slate-950/20 transition"
-                            >
-                              {/* Selection checkbox */}
-                              {isDeleteSelectionMode && (
-                                <td className="py-1 px-1 border-r border-slate-800 text-center w-[30px] bg-slate-950/20">
-                                  <input
-                                    type="checkbox"
-                                    checked={selectedReportIds.includes(
-                                      report.id,
-                                    )}
-                                      onChange={(e) => {
-                                        const checked = e.target.checked;
-                                        if (checked) {
-                                          setSelectedReportIds((prev) =>
-                                            Array.from(new Set([...prev, report.id])),
-                                          );
-                                        } else {
-                                          setSelectedReportIds((prev) =>
-                                            prev.filter((id) => id !== report.id),
-                                          );
-                                        }
-                                      }}
-                                    className="rounded cursor-pointer accent-[#10B981]"
-                                  />
-                                </td>
-                              )}
-
-                              {/* Serial count localized per state starting at 1 */}
-                              <td className="py-1 px-1 border-r border-slate-800 text-center font-bold text-slate-500 bg-slate-950/40 w-[26px] font-mono">
-                                {idx + 1}
-                              </td>
-
-                              {/* Autocomplete Input Column utilizing the screen-centered selector Modal */}
-                              <td className="py-1 px-1 border-r border-slate-800 w-[124px] font-sans">
-                                <button
-                                  type="button"
-                                  disabled={isReadonly}
-                                  onClick={() => {
-                                    if (isReadonly) return;
-                                    setActiveModalReportId(report.id);
-                                    setFacilitySearchQuery("");
-                                  }}
-                                  className={`w-full text-left bg-slate-900 border text-slate-300 font-bold rounded px-1 py-0.5 outline-none transition text-[9.5px] flex justify-between items-center gap-0.5 ${isReadonly ? "opacity-60 cursor-not-allowed border-transparent" : "hover:bg-slate-850 border-[#334155]/60 hover:border-[#10B981]/50 cursor-pointer group"}`}
-                                  title={
-                                    language === "bn"
-                                      ? "ক্লিনিক বা হসপিটাল নাম নির্বাচন করতে ক্লিক করুন"
-                                      : "Click to select clinic"
-                                  }
-                                >
-                                  <span
-                                    className={`truncate flex-1 ${report.facilityName ? "text-[#10B981] font-black" : "text-slate-400 font-bold"}`}
-                                  >
-                                    {report.facilityName ||
-                                      (language === "bn"
-                                        ? "সিলেক্ট..."
-                                        : "Select...")}
-                                  </span>
-                                  <span
-                                    className={`text-[7.5px] shrink-0 transition-colors ${isReadonly ? "text-slate-600" : "text-slate-400 group-hover:text-[#10B981]"}`}
-                                  >
-                                    {isReadonly ? "🔒" : "▼"}
-                                  </span>
-                                </button>
-                              </td>
-
-                              {/* Sector Clinic Type Selection */}
-                              <td className="py-1 px-0.5 border-r border-slate-800 w-[76px]">
-                                <select
-                                  disabled={isReadonly}
-                                  value={report.facilityType}
-                                  onChange={(e) =>
-                                    handleExcelCellChange(
-                                      report.id,
-                                      "facilityType",
-                                      e.target.value,
-                                    )
-                                  }
-                                  className={`bg-slate-900 text-slate-300 border border-[#334155]/60 px-1 py-0.5 text-[9.5px] font-bold w-full rounded outline-none ${isReadonly ? "opacity-60 cursor-not-allowed" : "cursor-pointer focus:border-blue-500"}`}
-                                >
-                                  {(() => {
-                                    const currentVal =
-                                      report.facilityType || "Incomplete";
-                                    const isStandard = [
-                                      "Completed",
-                                      "Partially Completed",
-                                      "Incomplete",
-                                    ].includes(currentVal);
-                                    const options = [
-                                      {
-                                        value: "Completed",
-                                        label:
-                                          language === "bn"
-                                            ? "কমপ্লিট"
-                                            : "Completed",
-                                      },
-                                      {
-                                        value: "Partially Completed",
-                                        label:
-                                          language === "bn"
-                                            ? "অর্ধেক করা হয়েছে"
-                                            : "Partially Completed",
-                                      },
-                                      {
-                                        value: "Incomplete",
-                                        label:
-                                          language === "bn"
-                                            ? "কমপ্লিট হয়নি"
-                                            : "Incomplete",
-                                      },
-                                    ];
-                                    if (!isStandard && currentVal) {
-                                      options.push({
-                                        value: currentVal,
-                                        label: currentVal,
-                                      });
-                                    }
-                                    return options.map((opt) => (
-                                      <option key={opt.value} value={opt.value}>
-                                        {opt.label}
-                                      </option>
-                                    ));
-                                  })()}
-                                </select>
-                              </td>
-
-                              {/* Operational Date Input */}
-                              <td className="py-1 px-0.5 border-r border-[#1E293B] w-[92px]">
-                                <input
-                                  type="date"
-                                  disabled={isReadonly}
-                                  value={report.dateOfOperation}
-                                  onChange={(e) =>
-                                    handleExcelCellChange(
-                                      report.id,
-                                      "dateOfOperation",
-                                      e.target.value,
-                                    )
-                                  }
-                                  className={`w-full bg-slate-900 border border-slate-800 text-slate-100 px-1 py-0.5 text-[9px] font-mono font-bold rounded outline-none ${isReadonly ? "opacity-60 cursor-not-allowed" : "focus:border-blue-500 cursor-pointer"}`}
-                                />
-                              </td>
-
-                              {/* Automatic Expiry date extension (+30 Days) */}
-                              <td className="py-1 px-0.5 border-r border-[#1E293B] w-[92px]">
-                                <input
-                                  type="date"
-                                  disabled={isReadonly}
-                                  value={report.endDate}
-                                  onChange={(e) =>
-                                    handleExcelCellChange(
-                                      report.id,
-                                      "endDate",
-                                      e.target.value,
-                                    )
-                                  }
-                                  className={`w-full bg-slate-900 border border-slate-800 text-emerald-400 px-1 py-0.5 text-[9px] font-mono font-bold rounded outline-none ${isReadonly ? "opacity-60 cursor-not-allowed" : "focus:border-blue-500 cursor-pointer"}`}
-                                />
-                              </td>
-
-                              {/* Days Remaining Live Countdown */}
-                              <td className="py-1 px-1 border-r border-slate-800 w-[76px] text-center font-mono font-bold">
-                                {(() => {
-                                  if (!report.endDate)
-                                    return (
-                                      <span className="text-slate-500">—</span>
-                                    );
-
-                                  const today = new Date();
-                                  today.setHours(0, 0, 0, 0);
-                                  const due = new Date(report.endDate);
-                                  due.setHours(0, 0, 0, 0);
-
-                                  const diffTime =
-                                    due.getTime() - today.getTime();
-                                  const diffDays = Math.ceil(
-                                    diffTime / (1000 * 60 * 60 * 24),
-                                  );
-
-                                  if (isNaN(diffDays)) {
-                                    return (
-                                      <span className="text-slate-500">—</span>
-                                    );
-                                  }
-
-                                  if (diffDays < 0) {
-                                    return (
-                                      <span
-                                        className="text-[8.5px] text-red-400 bg-red-400/10 px-0.5 py-0.5 rounded border border-red-500/20 block truncate max-w-full"
-                                        title="Overdue"
-                                      >
-                                        {language === "bn"
-                                          ? `${Math.abs(diffDays)} দিন পার`
-                                          : `${Math.abs(diffDays)}d Over`}
-                                      </span>
-                                    );
-                                  } else if (diffDays === 0) {
-                                    return (
-                                      <span className="text-[8.5px] text-amber-405 bg-amber-500/10 px-0.5 py-0.5 rounded border border-amber-500/25 block truncate max-w-full font-sans">
-                                        {language === "bn" ? "আজ শেষ" : "Today"}
-                                      </span>
-                                    );
-                                  } else if (diffDays <= 5) {
-                                    return (
-                                      <span className="text-[9px] text-rose-300 bg-rose-500/10 px-0.5 py-0.5 rounded border border-rose-500/20 block truncate max-w-full">
-                                        {language === "bn"
-                                          ? `${diffDays} দিন`
-                                          : `${diffDays}d left`}
-                                      </span>
-                                    );
-                                  } else if (diffDays <= 15) {
-                                    return (
-                                      <span className="text-[9px] text-amber-300 bg-amber-500/10 px-0.5 py-0.5 rounded border border-amber-500/20 block truncate max-w-full">
-                                        {language === "bn"
-                                          ? `${diffDays} দিন`
-                                          : `${diffDays}d left`}
-                                      </span>
-                                    );
-                                  } else {
-                                    return (
-                                      <span className="text-[9px] text-emerald-400 bg-emerald-500/10 px-0.5 py-0.5 rounded border border-emerald-500/25 block truncate max-w-full">
-                                        {language === "bn"
-                                          ? `${diffDays} দিন`
-                                          : `${diffDays}d left`}
-                                      </span>
-                                    );
-                                  }
-                                })()}
-                              </td>
-
-                              {/* Billing Status with 3 choices & colors - COMPACTED in width */}
-                              <td className="py-1 px-1 border-r border-[#1E293B] w-[82px]">
-                                <div className="flex items-center gap-0.5 w-full justify-between">
-                                  <select
-                                    disabled={isReadonly}
-                                    value={pricingOption}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      if (val === "blank") {
-                                        handleExcelCellChange(
-                                          report.id,
-                                          "billingAmount",
-                                          "",
-                                        );
-                                      } else if (val === "no") {
-                                        handleExcelCellChange(
-                                          report.id,
-                                          "billingAmount",
-                                          "No",
-                                        );
-                                      } else {
-                                        handleExcelCellChange(
-                                          report.id,
-                                          "billingAmount",
-                                          1200,
-                                        );
-                                      }
-                                    }}
-                                    className={`bg-slate-900 border border-slate-800 text-slate-200 rounded px-0.5 py-0.5 text-[8px] font-bold outline-none shrink-0 w-[42px] ${isReadonly ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}
-                                  >
-                                    <option value="blank">
-                                      {language === "bn" ? "খালি" : "Blank"}
-                                    </option>
-                                    <option value="no">
-                                      {language === "bn" ? "ফ্রি" : "Free"}
-                                    </option>
-                                    <option value="paid">
-                                      {language === "bn" ? "পেইড" : "Paid"}
-                                    </option>
-                                  </select>
-
-                                  {pricingOption === "paid" && (
-                                    <div
-                                      className={`flex items-center bg-slate-950 border border-emerald-500/30 rounded px-0.5 py-0.5 shrink-0 w-[38px] ${isReadonly ? "opacity-60" : ""}`}
-                                    >
-                                      <input
-                                        type="number"
-                                        disabled={isReadonly}
-                                        value={
-                                          isNaN(Number(report.billing?.amount))
-                                            ? ""
-                                            : report.billing.amount
-                                        }
-                                        onChange={(e) => {
-                                          const entered =
-                                            e.target.value === ""
-                                              ? ""
-                                              : Number(e.target.value);
-                                          handleExcelCellChange(
-                                            report.id,
-                                            "billingAmount",
-                                            entered,
-                                          );
-                                        }}
-                                        className={`w-full bg-transparent border-none text-[9.5px] font-mono font-extrabold text-[#10B981] text-right outline-none p-0 ${isReadonly ? "cursor-not-allowed" : ""}`}
-                                        placeholder="0"
-                                      />
-                                    </div>
-                                  )}
-
-                                  {pricingOption === "no" && (
-                                    <span className="text-[8px] font-black text-amber-550 bg-amber-500/10 px-0.5 py-0.5 rounded border border-amber-500/20 shrink-0 select-none">
-                                      {language === "bn" ? "ফ্রি" : "FREE"}
-                                    </span>
-                                  )}
-
-                                  {pricingOption === "blank" && (
-                                    <span className="text-[9px] text-slate-500 italic font-mono px-0.5 shrink-0 select-none">
-                                      —
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-
-                              {/* Download Form Button */}
-                              <td className="py-1 px-1 border-r border-slate-800 w-[84px] text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewReport(report)}
-                                  className="mx-auto px-1.5 py-0.5 bg-[#10B981] hover:bg-emerald-400 text-slate-950 font-black rounded transition-all duration-75 flex items-center justify-center gap-1 cursor-pointer text-[9px] active:scale-95 shadow-sm"
-                                  title={
-                                    language === "bn"
-                                      ? "ডاونلوډ করার পূর্বে ফর্মটি চেক করুন"
-                                      : "Preview form before downloading"
-                                  }
-                                >
-                                  <Download className="w-2.5 h-2.5 shrink-0" />
-                                  <span>
-                                    {language === "bn" ? "ডাউনলোড" : "Download"}
-                                  </span>
-                                </button>
-                              </td>
-
-                              {/* Table row actions */}
-                              <td className="py-1 px-1 w-[50px] text-center">
-                                <div className="flex items-center justify-center gap-1">
-                                  <button
-                                    onClick={() => setPreviewReport(report)}
-                                    className="p-1 text-blue-400 hover:text-blue-350 hover:bg-blue-500/15 bg-slate-900 border border-slate-800/85 rounded transition flex items-center justify-center cursor-pointer"
-                                    title={
-                                      language === "bn"
-                                        ? "বিস্তারিত দেখুন"
-                                        : "View Details"
-                                    }
-                                  >
-                                    <Eye className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    onClick={() =>
-                                      handleExcelDeleteRow(report.id)
-                                    }
-                                    className="p-1 text-red-400 hover:text-red-350 hover:bg-red-500/15 bg-slate-900 border border-slate-800/85 rounded transition flex items-center justify-center cursor-pointer"
-                                    title={
-                                      language === "bn"
-                                        ? "মুছে ফেলুন"
-                                        : "Delete"
-                                    }
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              );
-            })}
         </div>
       )}
 
@@ -3990,6 +3280,8 @@ export default function ClientDirectory({
           reports={[previewReport]}
           language={language}
           onClose={() => setPreviewReport(null)}
+          onSaveReport={!isVisitor ? handleSaveStackedReport : undefined}
+          canEdit={!isVisitor}
         />
       )}
 
@@ -3997,9 +3289,13 @@ export default function ClientDirectory({
       {stackedPreview && (
         <StackedPdfViewerModal
           title={stackedPreview.title}
-          reports={stackedPreview.reports}
+          reports={stackedPreview.reports.map(
+            (sr) => activeExcelReports.find((r) => r.id === sr.id) || sr,
+          )}
           language={language}
           onClose={() => setStackedPreview(null)}
+          onSaveReport={!isVisitor ? handleSaveStackedReport : undefined}
+          canEdit={!isVisitor}
         />
       )}
 
